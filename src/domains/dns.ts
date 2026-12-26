@@ -17,35 +17,88 @@ export interface DnsAdapter {
 
 const DNS_TIMEOUT_MS = 5000
 
+/** Run one resolver query with a hard timeout (cancel frees the socket). */
+async function queryWith<T>(r: Resolver, fn: (r: Resolver) => Promise<T>): Promise<T> {
+  const timer = setTimeout(() => { try { r.cancel() } catch { /* already done */ } }, DNS_TIMEOUT_MS)
+  try {
+    return await fn(r)
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * Best-effort live answer from the zone's authoritative nameservers.
+ * Recursive resolvers cache negative answers (NXDOMAIN / empty) for minutes,
+ * so a record added seconds ago still reads as "absent" there — the classic
+ * "I added the CNAME but the check says missing" instability. Authoritative
+ * servers have no cache and answer with what actually exists now. Walks up
+ * from the hostname to the nearest zone with NS records, resolves the NS
+ * hostnames to addresses, and queries one directly. Any failure along the
+ * way returns null — the caller keeps its recursive answer; this path must
+ * never turn a soft "not found" into a hard error.
+ */
+async function authoritativeLookup<T>(name: string, fn: (r: Resolver) => Promise<T>): Promise<T | null> {
+  try {
+    const labels = name.split('.')
+    const zones: string[] = []
+    for (let i = 1; i < labels.length - 1 && zones.length < 5; i++) {
+      zones.push(labels.slice(i).join('.'))
+    }
+    for (const zone of zones) {
+      let nsNames: string[]
+      try {
+        nsNames = await queryWith(new Resolver(), r => r.resolveNs(zone))
+      } catch { continue }
+      if (!nsNames.length) continue
+      const ips = (await Promise.all(
+        nsNames.slice(0, 4).map(n =>
+          queryWith(new Resolver(), r => r.resolve4(n)).catch(() => [] as string[])),
+      )).flat()
+      if (!ips.length) continue
+      const r = new Resolver()
+      r.setServers(ips)
+      return await queryWith(r, fn)
+    }
+  } catch { /* authoritative path is best-effort only */ }
+  return null
+}
+
 /** Real resolver: OS defaults, bounded timeout, results capped to keep responses sane. */
 export function defaultDnsAdapter(): DnsAdapter {
-  const lookup = async <T>(fn: (r: Resolver) => Promise<T>, cap: number): Promise<T> => {
+  const lookup = async <T>(name: string, fn: (r: Resolver) => Promise<T>, cap: number): Promise<T> => {
     // One transient timeout / dropped packet must not surface as a check
     // failure — retry once with a fresh resolver before giving up.
     let lastErr: unknown
     for (let attempt = 0; attempt < 2; attempt++) {
       const r = new Resolver()
-      const timer = setTimeout(() => { try { r.cancel() } catch { /* already done */ } }, DNS_TIMEOUT_MS)
       try {
-        const res = await fn(r)
-        return (res as unknown[]).slice(0, cap) as T
+        const res = (await queryWith(r, fn)) as unknown[]
+        if (res.length) return res.slice(0, cap) as T
       } catch (e) {
         const code = (e as NodeJS.ErrnoException).code
-        // ENOTFOUND / ENODATA mean "no such record" — an expected empty answer,
-        // not an outage. Real resolver failures (ETIMEOUT, ESERVFAIL) retry once.
-        if (code === 'ENOTFOUND' || code === 'ENODATA') return [] as T
-        lastErr = e
-      } finally {
-        clearTimeout(timer)
+        // ENOTFOUND / ENODATA mean "no such record" — normally an expected
+        // empty answer, not an outage. Real resolver failures (ETIMEOUT,
+        // ESERVFAIL) retry once instead.
+        if (code !== 'ENOTFOUND' && code !== 'ENODATA') {
+          lastErr = e
+          continue
+        }
       }
+      // Empty (or negative-cached) from the recursive side: ask the zone's
+      // authoritative nameservers before concluding "absent" — they serve
+      // live data, so a record added seconds ago is visible immediately.
+      const auth = await authoritativeLookup(name, fn)
+      if (auth && (auth as unknown[]).length) return (auth as unknown[]).slice(0, cap) as T
+      return [] as T
     }
     throw lastErr
   }
   return {
-    resolveTxt: name => lookup(r => r.resolveTxt(name), 16),
-    resolveCname: name => lookup(r => r.resolveCname(name), 8),
-    resolve4: name => lookup(r => r.resolve4(name), 8),
-    resolve6: name => lookup(r => r.resolve6(name), 8),
+    resolveTxt: name => lookup(name, r => r.resolveTxt(name), 16),
+    resolveCname: name => lookup(name, r => r.resolveCname(name), 8),
+    resolve4: name => lookup(name, r => r.resolve4(name), 8),
+    resolve6: name => lookup(name, r => r.resolve6(name), 8),
   }
 }
 
@@ -102,10 +155,14 @@ export type CnameCheckResult =
   | { ok: false; code: 'DNS_CNAME_MISSING' | 'DNS_CNAME_MISMATCH' | 'DNS_PRIVATE_TARGET' | 'DNS_ERROR'; detail?: string }
 
 /**
- * Check the business CNAME chain: v1 requires the hostname to be a CNAME
- * whose (simplified) chain reaches the platform ingress target. DNS proxies
- * that hide CNAMEs surface as DNS_CNAME_MISSING — reported honestly as "not
- * verified", never guessed into "connected".
+ * Check ingress: the hostname must reach the platform ingress target. The
+ * standard setup is a direct (or multi-hop) CNAME chain ending at the target.
+ * CNAME flattening / DNS proxies that hide the CNAME behind A records are
+ * accepted too — when the resolved addresses match the target's own, the
+ * traffic lands identically, so demanding a literal CNAME would only produce
+ * false negatives. Anything else fails with an honest, actionable code:
+ * MISSING (nothing resolvable), MISMATCH (resolves elsewhere),
+ * PRIVATE_TARGET (resolves into private space).
  */
 export async function checkCnameIngress(
   dns: DnsAdapter,
@@ -118,27 +175,42 @@ export async function checkCnameIngress(
   } catch (e) {
     return { ok: false, code: 'DNS_ERROR', detail: (e as NodeJS.ErrnoException).code ?? (e as Error).message }
   }
-  if (!chain.length) {
-    // No CNAME visible. Distinguish "nothing at all" from "A record only"
-    // (DNS proxy / flattening) purely for diagnostics — both are unsupported.
-    return { ok: false, code: 'DNS_CNAME_MISSING' }
-  }
-  const target = chain[chain.length - 1].toLowerCase().replace(/\.$/, '')
-  if (target !== expectedTarget.toLowerCase()) {
-    return { ok: false, code: 'DNS_CNAME_MISMATCH' }
-  }
-  // The chain may legitimately hop through intermediate aliases; only the
-  // final target must be the platform. Check resolved addresses for private
-  // targets so a poisoned/misrouted chain is reported instead of probed.
-  try {
-    const [v4, v6] = await Promise.all([
-      dns.resolve4(hostname).catch(() => [] as string[]),
-      dns.resolve6(hostname).catch(() => [] as string[]),
-    ])
-    const all = [...v4, ...v6]
-    if (all.length && all.every(isPrivateAddress)) {
+  if (chain.length) {
+    const target = chain[chain.length - 1].toLowerCase().replace(/\.$/, '')
+    if (target !== expectedTarget.toLowerCase()) {
+      return { ok: false, code: 'DNS_CNAME_MISMATCH' }
+    }
+    // The chain may legitimately hop through intermediate aliases; only the
+    // final target must be the platform. Check resolved addresses for private
+    // targets so a poisoned/misrouted chain is reported instead of probed.
+    const host = await resolvedAddresses(dns, hostname)
+    if (host.length && host.every(isPrivateAddress)) {
       return { ok: false, code: 'DNS_PRIVATE_TARGET' }
     }
-  } catch { /* address resolution is advisory here */ }
-  return { ok: true, chain }
+    return { ok: true, chain }
+  }
+  // No CNAME visible — flattening / DNS proxy. Accept A/AAAA records that
+  // land on the ingress target's own addresses (same destination, same
+  // traffic); reject honestly otherwise.
+  const [host, target] = await Promise.all([
+    resolvedAddresses(dns, hostname),
+    resolvedAddresses(dns, expectedTarget),
+  ])
+  if (host.length && host.every(isPrivateAddress)) {
+    return { ok: false, code: 'DNS_PRIVATE_TARGET' }
+  }
+  if (!host.length) return { ok: false, code: 'DNS_CNAME_MISSING' }
+  if (target.some(ip => host.includes(ip))) {
+    // Address equivalence: no literal chain to report, but ingress works.
+    return { ok: true, chain: [] }
+  }
+  return { ok: false, code: 'DNS_CNAME_MISMATCH' }
+}
+
+async function resolvedAddresses(dns: DnsAdapter, name: string): Promise<string[]> {
+  const [v4, v6] = await Promise.all([
+    dns.resolve4(name).catch(() => [] as string[]),
+    dns.resolve6(name).catch(() => [] as string[]),
+  ])
+  return [...v4, ...v6].map(ip => ip.toLowerCase())
 }

@@ -92,8 +92,40 @@ describe('checkCnameIngress', () => {
     expect(r.ok).toBe(true)
   })
 
-  test('reports a missing CNAME (no record at all)', async () => {
-    const r = await checkCnameIngress(fakeDns({ a: { [HOST]: ['203.0.113.44'] } }), HOST, TARGET)
+  test('accepts flattening: A records landing on the target\'s own addresses', async () => {
+    const dns = fakeDns({
+      a: { [HOST]: ['203.0.113.10', '203.0.113.11'], [TARGET]: ['203.0.113.10'] },
+    })
+    const r = await checkCnameIngress(dns, HOST, TARGET)
+    expect(r).toEqual({ ok: true, chain: [] })
+  })
+
+  test('accepts flattening over IPv6 (AAAA equivalence)', async () => {
+    const dns = fakeDns({
+      aaaa: { [HOST]: ['2001:db8::10'], [TARGET]: ['2001:db8::10'] },
+    })
+    const r = await checkCnameIngress(dns, HOST, TARGET)
+    expect(r.ok).toBe(true)
+  })
+
+  test('reports flattened records pointing elsewhere as mismatch', async () => {
+    const dns = fakeDns({
+      a: { [HOST]: ['203.0.113.44'], [TARGET]: ['203.0.113.10'] },
+    })
+    const r = await checkCnameIngress(dns, HOST, TARGET)
+    expect(r).toEqual({ ok: false, code: 'DNS_CNAME_MISMATCH' })
+  })
+
+  test('reports flattened private-only addresses as private target', async () => {
+    const dns = fakeDns({
+      a: { [HOST]: ['10.0.0.99'], [TARGET]: ['203.0.113.10'] },
+    })
+    const r = await checkCnameIngress(dns, HOST, TARGET)
+    expect(r).toEqual({ ok: false, code: 'DNS_PRIVATE_TARGET' })
+  })
+
+  test('reports MISSING only when nothing at all resolves', async () => {
+    const r = await checkCnameIngress(fakeDns({}), HOST, TARGET)
     expect(r).toEqual({ ok: false, code: 'DNS_CNAME_MISSING' })
   })
 
