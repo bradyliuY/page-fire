@@ -693,7 +693,7 @@ function renderDomains() {
       pendingLine =
         expiryNote +
         '<div class="phint">' + esc(DOM.pendingHint) + lastMini + '</div>' +
-        '<button class="btn-mini" onclick="openDomainSetup(\'' + esc(b.id) + '\')">' + esc(DOM.viewDnsSetup) + '</button>'
+        '<button class="btn-mini" data-id="' + esc(b.id) + '" onclick="openDomainSetup(this)">' + esc(DOM.viewDnsSetup) + '</button>'
     }
     const expiry = b.cert_expires_at ? fmtDate(b.cert_expires_at) : DOM.certNever
     // Custom domain is clickable only once its cert is actually serving (443);
@@ -852,8 +852,8 @@ function showDomainRecords(d) {
 }
 
 // Re-open the setup dialog for a pending binding straight from the list row.
-function openDomainSetup(id) {
-  const b = state.domains.find(x => x.id === id)
+function openDomainSetup(btn) {
+  const b = state.domains.find(x => x.id === btn.dataset.id)
   if (!b || !b.dns_records) return
   showDomainRecords(Object.assign({ id: b.id, hostname: b.hostname }, b.dns_records))
 }
