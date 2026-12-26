@@ -757,6 +757,7 @@ function serializeBinding(db: Database.Database, config: Config, b: CustomDomain
     dns_error_code: b.dns_error_code,
     txt_status: b.txt_status ?? 'pending',
     txt_error_code: b.txt_error_code,
+    last_check_at: b.last_check_at ? new Date(b.last_check_at).toISOString() : null,
     cert_status: b.cert_status,
     certificate_ref: null, // server-side path — never exposed
     cert_expires_at: b.cert_expires_at ? new Date(b.cert_expires_at).toISOString() : null,

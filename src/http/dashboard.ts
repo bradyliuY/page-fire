@@ -151,6 +151,7 @@ h1{font-size:23px;font-weight:680;letter-spacing:-.5px}
 .st-ok{color:var(--green);font-weight:650;flex-shrink:0}
 .st-err{color:var(--red);font-weight:650;flex-shrink:0}
 .st-wait{color:var(--dim);flex-shrink:0}
+.stline.lastcheck{color:var(--dim);font-size:11px;margin-top:2px}
 .st-msg{color:var(--red);font-size:11.5px}
 .strow{display:flex;align-items:center;gap:7px}
 .spin{display:inline-block;width:12px;height:12px;border:2px solid var(--bdr2);border-top-color:var(--fire2);border-radius:50%;animation:rot .8s linear infinite;flex-shrink:0}
@@ -684,9 +685,17 @@ function renderDomains() {
         if (st !== 'error' || !code) return ''
         // Expired values get an action, not just a dead end.
         if (code === 'VERIFICATION_EXPIRED') return '<span class="st-msg">' + esc(DOM.stepTxtExpired) + '</span>'
+        // "Not found" right after adding usually means DNS caching, not a
+        // mistake — say so, or users will re-do the record over and over.
+        if (code === 'TXT_NOT_FOUND' || code === 'DNS_CNAME_MISSING') return '<span class="st-msg">' + esc(DOM.stepPropagating) + '</span>'
         return '<span class="st-msg">' + esc((DOM.errMap && DOM.errMap[code]) || code) + '</span>'
       }
       const st1 = b.dns_status, st2 = b.txt_status || 'pending'
+      let lastCheckLine = ''
+      if (b.last_check_at) {
+        const ago = Math.max(0, Math.round((Date.now() - new Date(b.last_check_at).getTime()) / 60_000))
+        lastCheckLine = '<div class="stline lastcheck"><span class="st-wait">·</span><span>' + esc(DOM.lastCheck.replace('{t}', ago >= 1 ? ago + ' 分钟前' : '刚刚')) + '</span></div>'
+      }
       pendingLine =
         expiryNote +
         '<div class="phint">' + esc(DOM.pendingHint) + '</div>' +
@@ -705,6 +714,7 @@ function renderDomains() {
           '<div class="stline">' + mark(st1) + '<span>' + (st1 === 'ok' ? esc(DOM.stepCnameOk) : esc(DOM.stepCnameWait) + stepErr(st1, b.dns_error_code)) + '</span></div>' +
           '<div class="stline">' + mark(st2) + '<span>' + (st2 === 'ok' ? esc(DOM.stepTxtOk) : esc(DOM.stepTxtWait) + stepErr(st2, b.txt_error_code)) + '</span></div>' +
           '<div class="stline"><span class="st-wait">○</span><span>' + esc(DOM.stepAuto) + '</span></div>' +
+          lastCheckLine +
         '</div>' +
         '<button class="btn-mini" data-id="' + esc(b.id) + '" onclick="checkDomain(this)">' + esc(DOM.btnCheckNow) + '</button>'
     }
