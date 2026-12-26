@@ -328,6 +328,7 @@ export const zh = {
       emptyBtn: '+ 创建第一个 Key',
       colDeploy: '部署',
       revokedBadge: '已吊销',
+      titleDownload: '下载 mcp.json',
       titleTest: '测试连接',
       titleEdit: '自定义 space_id',
       titleRevoke: '吊销',
@@ -412,6 +413,7 @@ export const zh = {
       revealWarn: '⚠ 请立即复制保存，关闭后将无法再次查看完整密钥。',
       btnCopy: '复制',
       btnDone: '完成',
+      btnDownloadConfig: '下载 mcp.json',
       spaceTitle: '自定义 space_id',
       spaceDesc: 'space_id 是该 Key 所有子域名中固定的那一段。',
       labelNewSpaceId: '新 space_id',
@@ -467,6 +469,7 @@ export const zh = {
       btnUpdating: '更新中…',
       statEmpty: '—',
       deployPlayground: '去控制台创建',
+      mcpJsonHint: '已下载 mcp.json（内嵌完整 token，请加入 .gitignore）',
     },
   },
 }

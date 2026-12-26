@@ -36,6 +36,7 @@ export interface Config {
   nginxCheckCmd?: string          // operator template, e.g. "docker exec <nginx-container> nginx -t"; {conf} = confDir
   nginxReloadCmd?: string         // operator template, e.g. "docker exec <nginx-container> nginx -s reload"
   certRenewDays: number           // renew when a cert expires within this many days
+  mcpConfigDownload: boolean      // dashboard "download mcp.json" (set PAGEFIRE_MCP_CONFIG_DOWNLOAD=false to disable)
 }
 
 // Parse PAGEFIRE_BASE_DOMAIN — a single domain or a comma-separated list.
@@ -94,4 +95,7 @@ export const config: Config = {
   nginxCheckCmd: envStr('PAGEFIRE_NGINX_CHECK_CMD') || undefined,
   nginxReloadCmd: envStr('PAGEFIRE_NGINX_RELOAD_CMD') || undefined,
   certRenewDays: parseInt(envStr('PAGEFIRE_CERT_RENEW_DAYS') || '30'),
+  // On by default: the session holder can already exercise a token via the
+  // playground, so the download adds convenience, not privilege.
+  mcpConfigDownload: envStr('PAGEFIRE_MCP_CONFIG_DOWNLOAD') !== 'false',
 }

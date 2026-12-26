@@ -515,8 +515,8 @@ export async function handleApiRequest(
     }
 
     try {
-      const { plainToken, spaceId } = createApiKey(db, config, user.id, label || user.username, customSpaceId || undefined)
-      json(res, 200, { token: plainToken, space_id: spaceId, label: label || null })
+      const { token, plainToken, spaceId } = createApiKey(db, config, user.id, label || user.username, customSpaceId || undefined)
+      json(res, 200, { id: token.id, token: plainToken, space_id: spaceId, label: label || null })
     } catch (e: any) {
       json(res, 400, { error: e?.message ?? '创建失败' })
     }
@@ -601,6 +601,52 @@ export async function handleApiRequest(
     } catch (e: any) {
       json(res, 502, { ok: false, error: e?.message ?? 'MCP 调用失败' })
     }
+    return true
+  }
+
+  // ── Download mcp.json for one of the user's keys ─────────────────────────
+  // Produces a ready-to-drop stdio connector config with the decrypted token
+  // embedded (same trust level as the playground loopback, which already
+  // decrypts server-side). Audited like every other token-adjacent action.
+  if (method === 'GET' && url.startsWith('/api/keys/') && url.endsWith('/mcp-config')) {
+    const user = currentUser(req, db)
+    if (!user) { json(res, 401, { error: '未登录' }); return true }
+    if (!config.mcpConfigDownload) {
+      json(res, 403, { error: '配置下载功能已关闭', code: 'FEATURE_DISABLED' }); return true
+    }
+    const id = decodeURIComponent(url.slice('/api/keys/'.length, -'/mcp-config'.length))
+    const tok = getTokenByIdForUser(db, id, user.id)
+    if (!tok) { json(res, 404, { error: 'Key 不存在' }); return true }
+    if (tok.status !== 'active') { json(res, 400, { error: 'Key 已吊销' }); return true }
+    const row = db.prepare('SELECT token_enc FROM tokens WHERE id = ?').get(id) as { token_enc: string | null } | undefined
+    if (!row?.token_enc) { json(res, 400, { error: '无法读取该 Key（请重建）' }); return true }
+    let plain: string
+    try { plain = decryptToken(row.token_enc, config.tokenEncKey) }
+    catch { json(res, 500, { error: '密钥解密失败' }); return true }
+    // Same derivation the landing page snippets use; dev (localhost) points at
+    // the local MCP port so the downloaded file actually works out of the box.
+    const scheme = config.baseDomain === 'localhost' ? 'http' : 'https'
+    const mcpUrl = scheme === 'http'
+      ? `http://127.0.0.1:${config.mcpPort}/mcp`
+      : `https://mcp.${config.baseDomain}/mcp`
+    const mcpConfig = {
+      mcpServers: {
+        pagefire: {
+          type: 'stdio',
+          command: 'npx',
+          args: ['-y', 'pagefire-mcp@latest'],
+          env: {
+            PAGEFIRE_TOKEN: plain,
+            PAGEFIRE_URL: mcpUrl,
+          },
+        },
+      },
+    }
+    insertAuditLog(db, { token_id: id, action: 'token_download', ip })
+    json(res, 200, mcpConfig, {
+      'Content-Disposition': 'attachment; filename="mcp.json"',
+      'Cache-Control': 'no-store',
+    })
     return true
   }
 

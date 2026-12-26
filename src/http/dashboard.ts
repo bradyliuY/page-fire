@@ -304,7 +304,8 @@ input:focus{border-color:rgba(249,115,22,.5);box-shadow:0 0 0 3px var(--fire-dim
       <code id="r-token"></code>
       <button class="copy" onclick="copyTok()">${D.modal.btnCopy}</button>
     </div>
-    <button class="btn-primary" style="margin-top:14px" onclick="closeReveal()">${D.modal.btnDone}</button>
+    <button class="btn-primary" style="margin-top:14px" id="r-download" onclick="downloadFromReveal()">${D.modal.btnDownloadConfig}</button>
+    <button class="btn-primary" style="margin-top:8px;background:none;border:1px solid var(--bdr);color:var(--muted)" onclick="closeReveal()">${D.modal.btnDone}</button>
   </div>
 </div>
 
@@ -365,7 +366,7 @@ const $ = id => document.getElementById(id)
 const baseDomain = ${JSON.stringify(baseDomain)}
 const _t = ${_t}
 const DOM = ${JSON.stringify(D.domains)}
-const state = { keys: [], groups: [], me: null, domains: [], domainMeta: { enabled: false, cname_target: '', quota: null } }
+const state = { keys: [], groups: [], me: null, domains: [], domainMeta: { enabled: false, cname_target: '', quota: null }, lastCreatedKeyId: null }
 
 async function api(path, opts) {
   const r = await fetch(path, { credentials: 'same-origin', ...opts })
@@ -431,7 +432,8 @@ async function loadKeys() {
   const rows = keys.map(k => {
     const on = k.status === 'active'
     const actions = !on ? '<span class="badge-rev">${D.keys.revokedBadge}</span>'
-      : '<button class="icon-btn" title="${D.keys.titleTest}" onclick="testKey(\\'' + k.id + '\\',this)">⚡</button>' +
+      : '<button class="icon-btn" title="${D.keys.titleDownload}" data-id="' + k.id + '" onclick="downloadMcpConfig(this)">⤓</button>' +
+        '<button class="icon-btn" title="${D.keys.titleTest}" onclick="testKey(\\'' + k.id + '\\',this)">⚡</button>' +
         '<button class="icon-btn" title="${D.keys.titleEdit}" data-id="' + k.id + '" data-sid="' + esc(k.space_id) + '" onclick="openSpaceEdit(this)">✎</button>' +
         '<button class="icon-btn danger" title="${D.keys.titleRevoke}" data-id="' + k.id + '" data-label="' + esc(k.label || k.space_id) + '" onclick="revoke(this)">✕</button>'
     const pct = on && k.quota_bytes > 0 ? Math.min(100, k.size_bytes / k.quota_bytes * 100) : -1
@@ -725,12 +727,50 @@ async function createKey() {
     if (!r.ok) { err.textContent = d.error || _t.createFail; err.style.display = '' }
     else {
       closeModal('ov-create')
+      state.lastCreatedKeyId = d.id || null
       $('r-token').textContent = d.token
       $('r-space').textContent = d.space_id + '.' + baseDomain
       $('ov-reveal').classList.add('show')
     }
   } catch { err.textContent = _t.networkError; err.style.display = '' }
   btn.disabled = false; btn.textContent = ${JSON.stringify(D.modal.btnCreate)}
+}
+
+// ── mcp.json download ─────────────────────────────────────────────────────
+async function downloadMcpConfig(btn) {
+  const id = btn.dataset.id
+  btn.disabled = true
+  try {
+    const r = await api('/api/keys/' + encodeURIComponent(id) + '/mcp-config')
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({}))
+      toast(d.error || _t.opFail); btn.disabled = false; return
+    }
+    saveMcpJson(await r.blob())
+    toast(_t.mcpJsonHint)
+  } catch { toast(_t.networkError) }
+  btn.disabled = false
+}
+async function downloadFromReveal() {
+  const btn = $('r-download')
+  btn.disabled = true
+  try {
+    const r = await api('/api/keys/' + encodeURIComponent(state.lastCreatedKeyId) + '/mcp-config')
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({}))
+      toast(d.error || _t.opFail); btn.disabled = false; return
+    }
+    saveMcpJson(await r.blob())
+    toast(_t.mcpJsonHint)
+  } catch { toast(_t.networkError) }
+  btn.disabled = false
+}
+function saveMcpJson(blob) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = 'mcp.json'
+  document.body.appendChild(a); a.click(); a.remove()
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000)
 }
 function closeReveal() { closeModal('ov-reveal'); loadKeys() }
 function copyTok() { copyText($('r-token').textContent, () => toast(_t.copied), () => toast(_t.copyFail)) }

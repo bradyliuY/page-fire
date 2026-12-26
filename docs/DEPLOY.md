@@ -97,6 +97,7 @@ cp .env.example /opt/pagefire/.env
 | `PAGEFIRE_RATE_LIMIT` | 每分钟请求上限(每 token,单进程) | `20` |
 | `PAGEFIRE_TOKEN_ENC_KEY` | 加密密钥,64 位 hex —— **必须改**,见下 | `openssl rand -hex 32` 的输出 |
 | `PAGEFIRE_REQUIRE_INVITE` | 注册是否要邀请码 | `false`(开放注册) |
+| `PAGEFIRE_MCP_CONFIG_DOWNLOAD` | 控制台「下载 mcp.json」(内嵌完整 token),设 `false` 关闭 | 默认开启 |
 
 > SQLite 开 WAL,支持 MCP / HTTP / CLI 多连接读写;数据库会在首次启动时自动建表。
 

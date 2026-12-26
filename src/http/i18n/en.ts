@@ -330,6 +330,7 @@ export const en: Translations = {
       emptyBtn: '+ Create first key',
       colDeploy: 'Sites',
       revokedBadge: 'Revoked',
+      titleDownload: 'Download mcp.json',
       titleTest: 'Test connection',
       titleEdit: 'Edit space_id',
       titleRevoke: 'Revoke',
@@ -413,6 +414,7 @@ export const en: Translations = {
       revealWarn: '⚠ Copy and save it now — you won\'t be able to see the full key again after closing.',
       btnCopy: 'Copy',
       btnDone: 'Done',
+      btnDownloadConfig: 'Download mcp.json',
       spaceTitle: 'Edit space_id',
       spaceDesc: 'The space_id is the fixed segment in all subdomain URLs for this key.',
       labelNewSpaceId: 'New space_id',
@@ -468,6 +470,7 @@ export const en: Translations = {
       btnUpdating: 'Updating…',
       statEmpty: '—',
       deployPlayground: 'Create one in the dashboard',
+      mcpJsonHint: 'mcp.json downloaded (contains the full token — add it to .gitignore)',
     },
   },
 }
