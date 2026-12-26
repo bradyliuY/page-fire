@@ -171,6 +171,9 @@ h1{font-size:23px;font-weight:680;letter-spacing:-.5px}
 .rline.full code{color:var(--dim);font-size:11px}
 .rk{color:var(--muted);font-size:11.5px;flex-shrink:0;max-width:240px;line-height:1.5}
 .copy.sm{padding:3px 8px;font-size:11px}
+/* DNS record rows are flex lines — keep each copy button inline beside its
+   field (the .copy absolute rule above is for the key/token dialog). */
+.rline .copy{position:static;margin-left:8px}
 .rrow:last-child{border-bottom:none}
 .rtype{font-weight:600;color:var(--fire2);width:52px;flex-shrink:0;font-family:'SF Mono',ui-monospace,monospace}
 .rname{width:190px;flex-shrink:0;color:var(--muted);font-family:'SF Mono',ui-monospace,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
