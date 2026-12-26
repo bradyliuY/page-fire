@@ -390,6 +390,8 @@ export const en: Translations = {
       txtNotOk: 'TXT not detected — ',
       dnsNotOk: 'CNAME not detected — ',
       stepTxtExpired: 'TXT value expired — click 🔑 on this row to regenerate, then update the TXT record at your DNS provider',
+      stepVerified: 'Verified — the certificate is being issued automatically',
+      stepAllDone: 'Live — the certificate renews automatically, nothing to do',
       btnRetry: 'Retry issuance',
       retrying: 'Retrying…',
       stQueued: 'Verified — certificate queued for issuance. Nothing to do; usually done within minutes',

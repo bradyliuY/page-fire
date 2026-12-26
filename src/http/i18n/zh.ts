@@ -388,6 +388,8 @@ export const zh = {
       txtNotOk: 'TXT 未检测到 —— ',
       dnsNotOk: 'CNAME 未检测到 —— ',
       stepTxtExpired: 'TXT 验证值已过期 —— 点行内 🔑 重新生成，再到 DNS 更新 TXT 记录值',
+      stepVerified: '验证通过 —— 证书自动签发中',
+      stepAllDone: '已上线 —— 证书自动续期，无需任何操作',
       btnRetry: '重试签发',
       retrying: '重试中…',
       stQueued: '已验证，证书排队签发中 —— 无需任何操作，通常几分钟内完成',

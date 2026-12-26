@@ -739,7 +739,14 @@ function renderDomains() {
 // Step checklist HTML for one pending binding — rendered inside the setup
 // dialog (and refreshed there by loadDomains while the dialog is open).
 function domainStepsHtml(b) {
-  if (!b || b.status !== 'pending' || !b.dns_records) return ''
+  if (!b || !b.dns_records) return ''
+  if (b.status !== 'pending') {
+    // Auto-check pushed the binding through while the dialog was open —
+    // show step 3 as done instead of an empty checklist.
+    const done = b.cert_status === 'deployed'
+    setWizard(3)
+    return '<div class="stline"><span class="st-ok">✓</span><span>' + esc(done ? DOM.stepAllDone : DOM.stepVerified) + '</span></div>'
+  }
   // Step-by-step checklist: each record shows its live detection state so
   // the user always knows what is done, what failed, and what is left.
   const mark = st => st === 'ok' ? '<span class="st-ok">✓</span>' : st === 'error' ? '<span class="st-err">✗</span>' : '<span class="st-wait">○</span>'
@@ -770,6 +777,7 @@ let sitePick = { sites: [], chosen: null, hover: 0, view: [] }
 
 function openDomainAdd() {
   $('d-err').style.display = 'none'
+  setWizard(1)
   // Populate the site picker from the deployments already loaded.
   const sites = []
   const seen = {}
@@ -858,6 +866,7 @@ function showDomainRecords(d) {
   checkBtn.disabled = !d.id
   const b = d.id ? state.domains.find(x => x.id === d.id) : null
   $('d-steps-live').innerHTML = domainStepsHtml(b)
+  setWizard(b && b.status === 'pending' ? 2 : 3)
   $('domain-step-form').style.display = 'none'
   $('domain-step-records').style.display = ''
   // Called from the list row too, where the dialog is closed — always show.
