@@ -116,6 +116,19 @@ function currentUser(req: IncomingMessage, db: Database.Database): UserRow | und
   return getSessionUser(db, sid)
 }
 
+/**
+ * Decode a path segment from the URL. Returns null on malformed escapes
+ * (e.g. `%E0%A4%A`) so the route can answer a clean 404 instead of letting a
+ * URIError escape as a 500 — scanners probe exactly these shapes.
+ */
+function decodePathSegment(s: string): string | null {
+  try {
+    return decodeURIComponent(s)
+  } catch {
+    return null
+  }
+}
+
 // Mask a token for display: pf_1234••••••cdef
 function maskToken(enc: string | null, keyHex: string): string {
   if (!enc) return 'pf_••••••'
@@ -350,7 +363,8 @@ export async function handleApiRequest(
   if (method === 'POST' && url.startsWith('/api/deployments/') && url.endsWith('/pin')) {
     const user = currentUser(req, db)
     if (!user) { json(res, 401, { error: '未登录' }); return true }
-    const did = decodeURIComponent(url.slice('/api/deployments/'.length, -'/pin'.length))
+    const did = decodePathSegment(url.slice('/api/deployments/'.length, -'/pin'.length))
+    if (did === null) { json(res, 404, { error: '部署不存在或无权访问' }); return true }
     const d = getDeploymentForUser(db, did, user.id)
     if (!d) { json(res, 404, { error: '部署不存在或无权访问' }); return true }
     const body = await readJson(req) as any
@@ -367,7 +381,8 @@ export async function handleApiRequest(
   if (method === 'DELETE' && url.startsWith('/api/deployments/')) {
     const user = currentUser(req, db)
     if (!user) { json(res, 401, { error: '未登录' }); return true }
-    const did = decodeURIComponent(url.slice('/api/deployments/'.length))
+    const did = decodePathSegment(url.slice('/api/deployments/'.length))
+    if (did === null) { json(res, 404, { error: '部署不存在或无权访问' }); return true }
     const d = getDeploymentForUser(db, did, user.id)
     if (!d) { json(res, 404, { error: '部署不存在或无权访问' }); return true }
     deleteDeploymentFiles(config.sites, d.token_id, d.did)
@@ -435,7 +450,8 @@ export async function handleApiRequest(
   if (method === 'POST' && url.startsWith('/api/domains/') && url.endsWith('/check')) {
     const user = currentUser(req, db)
     if (!user) { json(res, 401, { error: '未登录' }); return true }
-    const id = decodeURIComponent(url.slice('/api/domains/'.length, -'/check'.length))
+    const id = decodePathSegment(url.slice('/api/domains/'.length, -'/check'.length))
+    if (id === null) { json(res, 404, { error: '域名绑定不存在或无权访问' }); return true }
     const binding = getCustomDomainById(db, id)
     if (!binding || binding.user_id !== user.id) { json(res, 404, { error: '域名绑定不存在或无权访问' }); return true }
     if (!checkDomainRate('user', user.id, 30) || !checkDomainRate('binding', binding.id, 10)) {
@@ -456,7 +472,8 @@ export async function handleApiRequest(
   if (method === 'POST' && url.startsWith('/api/domains/') && url.endsWith('/rotate')) {
     const user = currentUser(req, db)
     if (!user) { json(res, 401, { error: '未登录' }); return true }
-    const id = decodeURIComponent(url.slice('/api/domains/'.length, -'/rotate'.length))
+    const id = decodePathSegment(url.slice('/api/domains/'.length, -'/rotate'.length))
+    if (id === null) { json(res, 404, { error: '域名绑定不存在或无权访问' }); return true }
     const binding = getCustomDomainById(db, id)
     if (!binding || binding.user_id !== user.id) { json(res, 404, { error: '域名绑定不存在或无权访问' }); return true }
     try {
@@ -477,7 +494,8 @@ export async function handleApiRequest(
   if (method === 'POST' && url.startsWith('/api/domains/') && url.endsWith('/retry')) {
     const user = currentUser(req, db)
     if (!user) { json(res, 401, { error: '未登录' }); return true }
-    const id = decodeURIComponent(url.slice('/api/domains/'.length, -'/retry'.length))
+    const id = decodePathSegment(url.slice('/api/domains/'.length, -'/retry'.length))
+    if (id === null) { json(res, 404, { error: '域名绑定不存在或无权访问' }); return true }
     const binding = getCustomDomainById(db, id)
     if (!binding || binding.user_id !== user.id) { json(res, 404, { error: '域名绑定不存在或无权访问' }); return true }
     if (!checkDomainRate('retry', binding.id, 5)) {
@@ -498,7 +516,8 @@ export async function handleApiRequest(
   if (method === 'DELETE' && url.startsWith('/api/domains/')) {
     const user = currentUser(req, db)
     if (!user) { json(res, 401, { error: '未登录' }); return true }
-    const id = decodeURIComponent(url.slice('/api/domains/'.length))
+    const id = decodePathSegment(url.slice('/api/domains/'.length))
+    if (id === null) { json(res, 404, { error: '域名绑定不存在或无权访问' }); return true }
     const binding = getCustomDomainById(db, id)
     if (!binding || binding.user_id !== user.id) { json(res, 404, { error: '域名绑定不存在或无权访问' }); return true }
     try {
@@ -541,7 +560,8 @@ export async function handleApiRequest(
   if (method === 'POST' && url.startsWith('/api/keys/') && url.endsWith('/space-id')) {
     const user = currentUser(req, db)
     if (!user) { json(res, 401, { error: '未登录' }); return true }
-    const id = decodeURIComponent(url.slice('/api/keys/'.length, -'/space-id'.length))
+    const id = decodePathSegment(url.slice('/api/keys/'.length, -'/space-id'.length))
+    if (id === null) { json(res, 404, { error: 'Key 不存在' }); return true }
     const tok = getTokenByIdForUser(db, id, user.id)
     if (!tok) { json(res, 404, { error: 'Key 不存在' }); return true }
     const body = await readJson(req) as any
@@ -563,7 +583,8 @@ export async function handleApiRequest(
   if (method === 'POST' && url.startsWith('/api/keys/') && url.endsWith('/test')) {
     const user = currentUser(req, db)
     if (!user) { json(res, 401, { error: '未登录' }); return true }
-    const id = decodeURIComponent(url.slice('/api/keys/'.length, -'/test'.length))
+    const id = decodePathSegment(url.slice('/api/keys/'.length, -'/test'.length))
+    if (id === null) { json(res, 404, { error: 'Key 不存在' }); return true }
     const tok = getTokenByIdForUser(db, id, user.id)
     if (!tok) { json(res, 404, { error: 'Key 不存在' }); return true }
     if (tok.status !== 'active') { json(res, 400, { error: 'Key 已吊销' }); return true }
@@ -628,7 +649,8 @@ export async function handleApiRequest(
     if (!config.mcpConfigDownload) {
       json(res, 403, { error: '配置下载功能已关闭', code: 'FEATURE_DISABLED' }); return true
     }
-    const id = decodeURIComponent(url.slice('/api/keys/'.length, -'/mcp-config'.length))
+    const id = decodePathSegment(url.slice('/api/keys/'.length, -'/mcp-config'.length))
+    if (id === null) { json(res, 404, { error: 'Key 不存在' }); return true }
     const tok = getTokenByIdForUser(db, id, user.id)
     if (!tok) { json(res, 404, { error: 'Key 不存在' }); return true }
     if (tok.status !== 'active') { json(res, 400, { error: 'Key 已吊销' }); return true }
@@ -668,7 +690,8 @@ export async function handleApiRequest(
   if (method === 'DELETE' && url.startsWith('/api/keys/')) {
     const user = currentUser(req, db)
     if (!user) { json(res, 401, { error: '未登录' }); return true }
-    const id = decodeURIComponent(url.slice('/api/keys/'.length))
+    const id = decodePathSegment(url.slice('/api/keys/'.length))
+    if (id === null) { json(res, 404, { error: 'Key 不存在' }); return true }
     const tok = getTokenByIdForUser(db, id, user.id)
     if (!tok) { json(res, 404, { error: 'Key 不存在' }); return true }
     revokeTokenById(db, id)

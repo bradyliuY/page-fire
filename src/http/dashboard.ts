@@ -1,7 +1,7 @@
 import { zh } from './i18n/zh.js'
 import { en } from './i18n/en.js'
 
-export function renderDashboard(baseDomain: string, lang: 'zh' | 'en' = 'zh'): string {
+export function renderDashboard(baseDomain: string, lang: 'zh' | 'en' = 'zh', mcpDownload = true): string {
   const T = lang === 'en' ? en : zh
   const D = T.dash
   const _t = JSON.stringify(D._t)
@@ -304,7 +304,7 @@ input:focus{border-color:rgba(249,115,22,.5);box-shadow:0 0 0 3px var(--fire-dim
       <code id="r-token"></code>
       <button class="copy" onclick="copyTok()">${D.modal.btnCopy}</button>
     </div>
-    <button class="btn-primary" style="margin-top:14px" id="r-download" onclick="downloadFromReveal()">${D.modal.btnDownloadConfig}</button>
+    ${mcpDownload ? '<button class="btn-primary" style="margin-top:14px" id="r-download" onclick="downloadFromReveal()">' + D.modal.btnDownloadConfig + '</button>' : ''}
     <button class="btn-primary" style="margin-top:8px;background:none;border:1px solid var(--bdr);color:var(--muted)" onclick="closeReveal()">${D.modal.btnDone}</button>
   </div>
 </div>
@@ -366,6 +366,7 @@ const $ = id => document.getElementById(id)
 const baseDomain = ${JSON.stringify(baseDomain)}
 const _t = ${_t}
 const DOM = ${JSON.stringify(D.domains)}
+const MCP_DL = ${JSON.stringify(mcpDownload)}
 const state = { keys: [], groups: [], me: null, domains: [], domainMeta: { enabled: false, cname_target: '', quota: null }, lastCreatedKeyId: null }
 
 async function api(path, opts) {
@@ -432,7 +433,7 @@ async function loadKeys() {
   const rows = keys.map(k => {
     const on = k.status === 'active'
     const actions = !on ? '<span class="badge-rev">${D.keys.revokedBadge}</span>'
-      : '<button class="icon-btn" title="${D.keys.titleDownload}" data-id="' + k.id + '" onclick="downloadMcpConfig(this)">⤓</button>' +
+      : (MCP_DL ? '<button class="icon-btn" title="${D.keys.titleDownload}" data-id="' + k.id + '" onclick="downloadMcpConfig(this)">⤓</button>' : '') +
         '<button class="icon-btn" title="${D.keys.titleTest}" onclick="testKey(\\'' + k.id + '\\',this)">⚡</button>' +
         '<button class="icon-btn" title="${D.keys.titleEdit}" data-id="' + k.id + '" data-sid="' + esc(k.space_id) + '" onclick="openSpaceEdit(this)">✎</button>' +
         '<button class="icon-btn danger" title="${D.keys.titleRevoke}" data-id="' + k.id + '" data-label="' + esc(k.label || k.space_id) + '" onclick="revoke(this)">✕</button>'

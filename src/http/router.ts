@@ -220,9 +220,9 @@ export async function handleRequest(
     // Dashboard shell (auth enforced client-side via /api/me + httpOnly session cookie)
     if (url === '/dashboard' || url.startsWith('/dashboard?') || url === '/en/dashboard' || url.startsWith('/en/dashboard?')) {
       const lang = getLang(path)
-      const dashKey = `${apex}:${lang}`
+      const dashKey = `${apex}:${lang}:${config.mcpConfigDownload ? 1 : 0}`
       if (cachedDashKey !== dashKey) {
-        cachedDashBuf = Buffer.from(renderDashboard(apex, lang), 'utf8')
+        cachedDashBuf = Buffer.from(renderDashboard(apex, lang, config.mcpConfigDownload), 'utf8')
         cachedDashKey = dashKey
       }
       const buf = cachedDashBuf!

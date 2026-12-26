@@ -96,6 +96,8 @@ export const config: Config = {
   nginxReloadCmd: envStr('PAGEFIRE_NGINX_RELOAD_CMD') || undefined,
   certRenewDays: parseInt(envStr('PAGEFIRE_CERT_RENEW_DAYS') || '30'),
   // On by default: the session holder can already exercise a token via the
-  // playground, so the download adds convenience, not privilege.
-  mcpConfigDownload: envStr('PAGEFIRE_MCP_CONFIG_DOWNLOAD') !== 'false',
+  // playground, so the download adds convenience, not privilege. Opt-out
+  // accepts case variants (FALSE/False) — a silent no-op here would keep
+  // serving decrypted tokens on an instance the operator believes disabled.
+  mcpConfigDownload: envStr('PAGEFIRE_MCP_CONFIG_DOWNLOAD').toLowerCase() !== 'false',
 }

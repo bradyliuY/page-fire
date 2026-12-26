@@ -137,7 +137,7 @@ deployment:        k3p9xa-v8x2qd.pagefire.hkting.com   (did-space_id)
 
 - 通配证书只覆盖一层标签,所以 space_id 主页与 deployment **都压在这一层**(`xxx.pagefire.hkting.com`),不用四级。
 - `-` 作 "did - space_id" 分隔符。did 3–32 位、仅 `[a-z0-9]`(**不含连字符**);space_id 4–20 位 `[a-z0-9-]`(不以 `-` 起止、不含 `--`)。正因 did 无连字符、space_id 无 `--`,按**第一个** `-` 切分即无歧义。默认 did 6 位随机,高熵抗枚举。历史 `did--space_id` 格式路由仍兼容(旧链接不失效)。
-- **均为不透明随机串,不含 token**;space_id 可轮换。
+- **不含 token**;除注册首 Key 的 vanity space_id(用户名派生,见下一条)外均为不透明随机串;space_id 可轮换。
 - **注册的默认 space_id = 用户名**(2026-12 起):注册账号的首个 Key 取净化后的用户名(如 `brady_liu` → `brady-liu`)作 space_id,URL 更可读。过短、保留字、净化后不合规或**已被其它 Key 占用**时回退随机 8 位;CLI 发的 token 与后台后续新建 Key 仍为随机。**代价**:分享出去的链接会暴露登录用户名(高熵抗枚举的场景探测本就无效——`<name>.<baseDomain>` 恒 404,暴露只发生在链接被主动分享时);介意者可在控制台改 space_id(注意会变更所有已有 URL)。
 - 后续若要"真四级" `<id>.abc.pagefire...`,需再签一张 `*.abc.pagefire.hkting.com` 通配证书(DNS-01 同样可自动),接口不变。
 

@@ -55,6 +55,9 @@ describe('POST /api/register — vanity default space_id', () => {
     rmSync(root, { recursive: true, force: true })
   })
 
+  // The register endpoint rate-limits 5/hour/IP via a module-level Map —
+  // give each registration its own IP so cases never trip each other.
+  let registerSeq = 0
   async function register(username: string) {
     const payload = JSON.stringify({ username, password: 'secret123' })
     const res: any = {
@@ -62,9 +65,11 @@ describe('POST /api/register — vanity default space_id', () => {
       setHeader() {}, writeHead(c: number) { this.statusCode = c },
       end(b?: Buffer | string) { if (b) this.body += b.toString() },
     }
+    registerSeq += 1
     const req: any = {
       headers: { host: cfg.baseDomain, 'content-type': 'application/json' },
-      url: '/api/register', method: 'POST', socket: { remoteAddress: '10.0.0.7' },
+      url: '/api/register', method: 'POST',
+      socket: { remoteAddress: `10.0.0.${registerSeq}` },
       on(ev: string, cb: (a?: unknown) => void) {
         if (ev === 'data') setImmediate(() => cb(Buffer.from(payload)))
         if (ev === 'end') setImmediate(() => cb())
