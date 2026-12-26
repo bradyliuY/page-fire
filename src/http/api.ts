@@ -11,14 +11,23 @@ import {
   getInviteByCode, useInvite,
   createSession, getSessionUser, deleteSession, updateUserPassword,
   listTokensByUser, getTokenByIdForUser, revokeTokenById, countActiveTokensByUser,
-  listDeploymentsByUser, getDeploymentForUser, deleteDeploymentRow, updateDeployment,
+  listDeploymentsByUser, getDeploymentForUser, getDeploymentById, deleteDeploymentRow, updateDeployment,
   setSpaceIdByTokenId, getTokenUsage,
+  listCustomDomainsByUser, getCustomDomainById,
   type UserRow,
 } from '../db/repo.js'
 import { deleteDeploymentFiles } from '../core/deploy.js'
 import { validateCustomSpaceId, ValidationError } from '../core/validate.js'
 import { DEFAULT_QUOTA_DEPLOYMENTS, DEFAULT_QUOTA_BYTES } from '../core/quota.js'
 import { SECURITY_HEADERS } from './headers.js'
+import { resolveBaseDomain } from './base-domain.js'
+import {
+  createBinding, checkBinding, retryIssuance, unbindBinding, rotateVerification,
+  invalidateBindingsForDeployment,
+  DomainError, VERIFICATION_TTL_MS, MAX_DOMAINS_PER_USER,
+} from '../domains/service.js'
+import { defaultDnsAdapter } from '../domains/dns.js'
+import type { CustomDomainRow } from '../db/repo.js'
 
 const USERNAME_RE = /^[a-z0-9_-]{3,20}$/
 const SESSION_COOKIE = 'pf_session'
@@ -44,6 +53,20 @@ function checkRegisterRate(ip: string): boolean {
   if (recent.length >= 5) return false
   recent.push(now)
   registerLimiter.set(ip, recent)
+  return true
+}
+
+// Windowed rate limiter for custom-domain DNS/issuance checks: these hit
+// real resolvers and eventually real CAs, so both per-user and per-binding
+// budgets apply. Keyed "<scope>:<id>", each id its own window.
+const domainCheckLimiter = new Map<string, number[]>()
+function checkDomainRate(scope: string, id: string, max: number): boolean {
+  const now = Date.now()
+  const key = `${scope}:${id}`
+  const prev = (domainCheckLimiter.get(key) ?? []).filter(t => now - t < 3600_000)
+  if (prev.length >= max) return false
+  prev.push(now)
+  domainCheckLimiter.set(key, prev)
   return true
 }
 
@@ -110,6 +133,16 @@ export async function handleApiRequest(
   const url = (req.url ?? '').split('?')[0]
   const method = req.method ?? 'GET'
   const ip = (req.headers['x-real-ip'] as string | undefined) ?? req.socket.remoteAddress ?? ''
+
+  // ── Host isolation ──────────────────────────────────────────────────────
+  // The account API may only be reached through platform domains. A custom
+  // domain (or any other host) routes to sites only — never to the dashboard
+  // API. Must run before any route handler, not just in the page router.
+  const apiHost = (req.headers['host'] ?? '').split(':')[0].toLowerCase()
+  if (!apiHost || !resolveBaseDomain(apiHost, config.baseDomains)) {
+    json(res, 404, { error: 'Not Found' })
+    return true
+  }
 
   // ── Register ────────────────────────────────────────────────────────────────
   if (method === 'POST' && url === '/api/register') {
@@ -324,9 +357,144 @@ export async function handleApiRequest(
     const d = getDeploymentForUser(db, did, user.id)
     if (!d) { json(res, 404, { error: '部署不存在或无权访问' }); return true }
     deleteDeploymentFiles(config.sites, d.token_id, d.did)
+    // Custom-domain bindings must die with the deployment — a re-created
+    // deployment reusing the did must not inherit old hostnames.
+    invalidateBindingsForDeployment(db, d.id)
     deleteDeploymentRow(db, did)
     insertAuditLog(db, { token_id: d.token_id, deployment_id: d.id, action: 'delete', ip })
     json(res, 200, { ok: true })
+    return true
+  }
+
+  // ── Custom domains: list bindings ───────────────────────────────────────
+  // Shapes are owner-scoped (every query filters by user_id) and the stored
+  // verification hash never leaves this module.
+  if (method === 'GET' && url === '/api/domains') {
+    const user = currentUser(req, db)
+    if (!user) { json(res, 401, { error: '未登录' }); return true }
+    const bindings = listCustomDomainsByUser(db, user.id).map(b => serializeBinding(db, b))
+    json(res, 200, {
+      domains: bindings,
+      enabled: config.customDomainsEnabled,
+      cname_target: config.customDomainTarget,
+      quota: { max: MAX_DOMAINS_PER_USER, used: bindings.filter(b => b.status !== 'unbinding').length },
+      verification_ttl_ms: VERIFICATION_TTL_MS,
+    })
+    return true
+  }
+
+  // ── Custom domains: create a binding (returns verification values once) ──
+  if (method === 'POST' && url === '/api/domains') {
+    const user = currentUser(req, db)
+    if (!user) { json(res, 401, { error: '未登录' }); return true }
+    if (!config.customDomainsEnabled) {
+      json(res, 403, { error: '自定义域名功能未启用', code: 'FEATURE_DISABLED' }); return true
+    }
+    const body = await readJson(req) as any
+    const did = typeof body?.did === 'string' ? body.did.trim() : ''
+    const hostname = typeof body?.hostname === 'string' ? body.hostname.trim() : ''
+    if (!did || !hostname) { json(res, 400, { error: '需要站点(did)和域名(hostname)' }); return true }
+    try {
+      const r = createBinding(db, config, user.id, did, hostname)
+      insertAuditLog(db, { token_id: r.binding.token_id, action: 'domain_bind', ip })
+      json(res, 200, {
+        id: r.binding.id,
+        hostname: r.binding.hostname,
+        did: r.binding.did,
+        status: r.binding.status,
+        dns: {
+          cname_record: r.binding.hostname,
+          cname_target: r.cnameTarget,
+          txt_record: r.txtName,
+          txt_value: r.txtValue,
+        },
+        verification_expires_at: new Date(r.verificationExpiresAt).toISOString(),
+      })
+    } catch (e) {
+      if (e instanceof DomainError) { json(res, domainErrorStatus(e.code), { error: e.message, code: e.code }); return true }
+      throw e
+    }
+    return true
+  }
+
+  // ── Custom domains: run DNS/ownership checks (+ enqueue issuance when green) ──
+  if (method === 'POST' && url.startsWith('/api/domains/') && url.endsWith('/check')) {
+    const user = currentUser(req, db)
+    if (!user) { json(res, 401, { error: '未登录' }); return true }
+    const id = decodeURIComponent(url.slice('/api/domains/'.length, -'/check'.length))
+    const binding = getCustomDomainById(db, id)
+    if (!binding || binding.user_id !== user.id) { json(res, 404, { error: '域名绑定不存在或无权访问' }); return true }
+    if (!checkDomainRate('user', user.id, 30) || !checkDomainRate('binding', binding.id, 10)) {
+      json(res, 429, { error: '检测太频繁，请一小时后再试', code: 'RATE_LIMITED' }); return true
+    }
+    try {
+      const r = await checkBinding(db, config, binding.id, user.id, defaultDnsAdapter())
+      insertAuditLog(db, { action: 'domain_check', ip })
+      json(res, 200, r)
+    } catch (e) {
+      if (e instanceof DomainError) { json(res, domainErrorStatus(e.code), { error: e.message, code: e.code }); return true }
+      throw e
+    }
+    return true
+  }
+
+  // ── Custom domains: regenerate the verification TXT value ───────────────
+  if (method === 'POST' && url.startsWith('/api/domains/') && url.endsWith('/rotate')) {
+    const user = currentUser(req, db)
+    if (!user) { json(res, 401, { error: '未登录' }); return true }
+    const id = decodeURIComponent(url.slice('/api/domains/'.length, -'/rotate'.length))
+    const binding = getCustomDomainById(db, id)
+    if (!binding || binding.user_id !== user.id) { json(res, 404, { error: '域名绑定不存在或无权访问' }); return true }
+    try {
+      const r = rotateVerification(db, binding)
+      json(res, 200, {
+        txt_record: r.txtName,
+        txt_value: r.txtValue,
+        verification_expires_at: new Date(r.verificationExpiresAt).toISOString(),
+      })
+    } catch (e) {
+      if (e instanceof DomainError) { json(res, domainErrorStatus(e.code), { error: e.message, code: e.code }); return true }
+      throw e
+    }
+    return true
+  }
+
+  // ── Custom domains: retry a failed issuance (limited) ───────────────────
+  if (method === 'POST' && url.startsWith('/api/domains/') && url.endsWith('/retry')) {
+    const user = currentUser(req, db)
+    if (!user) { json(res, 401, { error: '未登录' }); return true }
+    const id = decodeURIComponent(url.slice('/api/domains/'.length, -'/retry'.length))
+    const binding = getCustomDomainById(db, id)
+    if (!binding || binding.user_id !== user.id) { json(res, 404, { error: '域名绑定不存在或无权访问' }); return true }
+    if (!checkDomainRate('retry', binding.id, 5)) {
+      json(res, 429, { error: '重试太频繁，请一小时后再试', code: 'RATE_LIMITED' }); return true
+    }
+    try {
+      const r = retryIssuance(db, binding.id, user.id)
+      insertAuditLog(db, { token_id: binding.token_id, action: 'domain_retry', ip })
+      json(res, 200, r)
+    } catch (e) {
+      if (e instanceof DomainError) { json(res, domainErrorStatus(e.code), { error: e.message, code: e.code }); return true }
+      throw e
+    }
+    return true
+  }
+
+  // ── Custom domains: unbind ──────────────────────────────────────────────
+  if (method === 'DELETE' && url.startsWith('/api/domains/')) {
+    const user = currentUser(req, db)
+    if (!user) { json(res, 401, { error: '未登录' }); return true }
+    const id = decodeURIComponent(url.slice('/api/domains/'.length))
+    const binding = getCustomDomainById(db, id)
+    if (!binding || binding.user_id !== user.id) { json(res, 404, { error: '域名绑定不存在或无权访问' }); return true }
+    try {
+      await unbindBinding(db, binding.id, user.id)
+      insertAuditLog(db, { token_id: binding.token_id, action: 'domain_unbind', ip })
+      json(res, 200, { ok: true })
+    } catch (e) {
+      if (e instanceof DomainError) { json(res, domainErrorStatus(e.code), { error: e.message, code: e.code }); return true }
+      throw e
+    }
     return true
   }
 
@@ -450,6 +618,60 @@ export async function handleApiRequest(
   }
 
   return false
+}
+
+// ── Custom domain helpers ─────────────────────────────────────────────────
+
+/** HTTP status for a DomainError code. */
+function domainErrorStatus(code: string): number {
+  switch (code) {
+    case 'NOT_FOUND': return 404
+    case 'DEPLOYMENT_NOT_FOUND': return 404
+    case 'HOSTNAME_TAKEN': return 409
+    case 'BINDING_GONE': return 409
+    case 'FEATURE_DISABLED': return 403
+    case 'RATE_LIMITED': return 429
+    case 'QUOTA_EXCEEDED': return 400
+    default: return 400
+  }
+}
+
+/**
+ * Binding → API shape. The verification token hash and any certificate file
+ * paths stay server-side; the client gets statuses and timestamps only.
+ * Site availability problems (expired deployment / disabled key) surface as
+ * `site_state` so the dashboard can explain why routing is denied.
+ */
+function serializeBinding(db: Database.Database, b: CustomDomainRow) {
+  const site = getDeploymentById(db, b.deployment_id)
+  let siteState = 'ok'
+  if (!site) siteState = 'deleted'
+  else {
+    const token = db.prepare('SELECT status FROM tokens WHERE id = ?').get(b.token_id) as { status: string } | undefined
+    if (!token || token.status !== 'active') siteState = 'key_disabled'
+    else if (!site.pinned && site.expires_at && site.expires_at <= Date.now()) siteState = 'expired'
+  }
+  return {
+    id: b.id,
+    hostname: b.hostname,
+    did: b.did,
+    title: site?.title ?? null,
+    status: b.status,
+    dns_status: b.dns_status,
+    dns_error_code: b.dns_error_code,
+    cert_status: b.cert_status,
+    certificate_ref: null, // server-side path — never exposed
+    cert_expires_at: b.cert_expires_at ? new Date(b.cert_expires_at).toISOString() : null,
+    cert_renewed_at: b.cert_renewed_at ? new Date(b.cert_renewed_at).toISOString() : null,
+    verified_at: b.verified_at ? new Date(b.verified_at).toISOString() : null,
+    verification_expires_at: b.verification_expires_at ? new Date(b.verification_expires_at).toISOString() : null,
+    last_error_code: b.last_error_code,
+    last_error: b.last_error,
+    retry_at: b.retry_at ? new Date(b.retry_at).toISOString() : null,
+    site_state: siteState,
+    created_at: new Date(b.created_at).toISOString(),
+    updated_at: new Date(b.updated_at).toISOString(),
+  }
 }
 
 // Call the real MCP endpoint over loopback with the given token, returning the tool's

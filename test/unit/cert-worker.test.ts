@@ -1,0 +1,251 @@
+import { describe, test, expect, beforeEach, afterEach } from 'vitest'
+import { mkdtempSync, rmSync, existsSync, readFileSync, mkdirSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
+import { openDb } from '../../src/db/migrate.js'
+import type Database from 'better-sqlite3'
+import { createToken, createUser, createDeployment, createCustomDomain, getCustomDomainById, updateCustomDomain, createCertTask, getCertTaskById, updateCertTask } from '../../src/db/repo.js'
+import { CertWorker, buildExecutorFromConfig, MAX_TASK_ATTEMPTS } from '../../src/domains/cert-worker.js'
+import { DryRunCertExecutor } from '../../src/domains/cert-executor.js'
+import { NginxPublisher } from '../../src/domains/nginx-publisher.js'
+import type { Config } from '../../src/config.js'
+
+const HOST = 'site.customer.example'
+let root: string
+let db: Database.Database
+let config: Config
+let userId: string
+let tokenId: string
+let deploymentId: string
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'pf-worker-'))
+  db = openDb(join(root, 'test.db'))
+  config = {
+    db: join(root, 'test.db'), sites: join(root, 'sites'),
+    httpHost: '127.0.0.1', httpPort: 4000, mcpPort: 4100,
+    baseDomain: 'platform.example', baseDomains: ['platform.example'],
+    rateLimit: 20, tokenEncKey: '0'.repeat(64), requireInvite: false,
+    customDomainsEnabled: true, customDomainTarget: 'connect.platform.example',
+    certDir: join(root, 'certs'), acmeWebroot: join(root, 'webroot'),
+    certExecutor: 'dry-run', acmeCa: 'letsencrypt',
+    nginxConfDir: join(root, 'conf'), certRenewDays: 30,
+  } as Config
+
+  const token = createToken(db, {
+    slug: 'k-test', space_id: 'spacetoken', token_hash: 'h'.repeat(64),
+    label: null, status: 'active', quota_deployments: 100, quota_bytes: 200 * 1024 * 1024,
+  })
+  tokenId = token.id
+  const user = createUser(db, {
+    username: 'owner', password_hash: 'x', token_id: tokenId, invite_code: null,
+  })
+  userId = user.id
+  db.prepare('UPDATE tokens SET user_id = ? WHERE id = ?').run(userId, tokenId)
+  const dep = createDeployment(db, {
+    token_id: tokenId, did: 'mysite', domain: 'mysite-spacetoken.platform.example',
+    size_bytes: 10, file_count: 1,
+  })
+  deploymentId = dep.id
+})
+
+afterEach(() => {
+  db.close()
+  rmSync(root, { recursive: true, force: true })
+})
+
+function activeBinding() {
+  const b = createCustomDomain(db, {
+    hostname: HOST, user_id: userId, token_id: tokenId,
+    deployment_id: deploymentId, did: 'mysite',
+    verification_token_hash: 'v'.repeat(64), verification_expires_at: Date.now() + 3600_000,
+  })
+  updateCustomDomain(db, b.id, { status: 'verified' })
+  return b
+}
+
+function makeWorker(failFor: string[] = [], now?: () => number) {
+  const executor = new DryRunCertExecutor({ certDir: config.certDir, acmeWebroot: config.acmeWebroot, failFor })
+  const publisher = new NginxPublisher({ confDir: config.nginxConfDir })
+  return new CertWorker(db, config, { executor, publisher, pollMs: 3600_000, ...(now ? { now } : {}) })
+}
+
+describe('CertWorker issue flow', () => {
+  test('issue: binding goes active, cert deployed, nginx conf published', async () => {
+    const binding = activeBinding()
+    createCertTask(db, { domain_id: binding.id, hostname: HOST, kind: 'issue', bind_version: 1 })
+    const worker = makeWorker()
+    await worker.drain()
+
+    const after = getCustomDomainById(db, binding.id)!
+    expect(after.status).toBe('active')
+    expect(after.cert_status).toBe('deployed')
+    expect(after.cert_expires_at).toBeGreaterThan(Date.now())
+    expect(existsSync(join(config.nginxConfDir, HOST + '.conf'))).toBe(true)
+    expect(existsSync(join(config.certDir, HOST, 'privkey.pem'))).toBe(true)
+    const confText = readFileSync(join(config.nginxConfDir, HOST + '.conf'), 'utf8')
+    expect(confText).toContain('server_name ' + HOST + ';')
+    expect(confText).toContain('proxy_pass http://127.0.0.1:4000')
+    // challenge file written to the webroot (HTTP-01 material, outside any site dir)
+    expect(existsSync(join(config.acmeWebroot, '.well-known', 'acme-challenge'))).toBe(true)
+  })
+
+  test('issue failure: backoff retry with injected clock, then permanent failure; recovery after', async () => {
+    const binding = activeBinding()
+    createCertTask(db, { domain_id: binding.id, hostname: HOST, kind: 'issue', bind_version: 1 })
+    let clock = Date.now()
+    const worker = makeWorker([HOST], () => clock)
+    // One drain = one attempt (the next try is scheduled past the backoff window).
+    await worker.drain()
+    expect(getCertTaskById(db, db.prepare("SELECT id FROM cert_tasks WHERE domain_id = ?").get(binding.id)!.id)!.attempts).toBe(1)
+
+    // Advance past the backoff windows until the task parks as permanently failed.
+    for (let i = 0; i < MAX_TASK_ATTEMPTS + 1; i++) {
+      clock += 25 * 3600_000
+      await worker.drain()
+    }
+    const afterFail = getCustomDomainById(db, binding.id)!
+    expect(afterFail.cert_status).toBe('failed')
+    expect(afterFail.last_error_code).toBe('ISSUE_FAILED')
+    const taskRow = db.prepare("SELECT * FROM cert_tasks WHERE domain_id = ? AND kind = 'issue'").get(binding.id) as { status: string; attempts: number }
+    expect(taskRow.status).toBe('failed')
+    expect(taskRow.attempts).toBe(MAX_TASK_ATTEMPTS)
+
+    // A permanently failed task no longer holds the queue slot: recovery works
+    // once the executor stops failing.
+    const worker2 = makeWorker([])
+    createCertTask(db, { domain_id: binding.id, hostname: HOST, kind: 'issue', bind_version: afterFail.bind_version })
+    await worker2.drain()
+    expect(getCustomDomainById(db, binding.id)!.status).toBe('active')
+  })
+})
+
+describe('CertWorker renewal', () => {
+  test('renews a cert approaching expiry and records the renewal', async () => {
+    const binding = activeBinding()
+    const worker = makeWorker()
+    createCertTask(db, { domain_id: binding.id, hostname: HOST, kind: 'issue', bind_version: 1 })
+    await worker.drain()
+    const deployed = getCustomDomainById(db, binding.id)!
+    const firstExpiry = deployed.cert_expires_at!
+    expect(deployed.cert_renewed_at).toBeNull()
+
+    // Cert now expires in 10 days (inside the 30-day window) → tick enqueues renew.
+    updateCustomDomain(db, binding.id, { cert_expires_at: Date.now() + 10 * 24 * 3600 * 1000 })
+    await worker.tick()
+    await worker.drain()
+    const renewed = getCustomDomainById(db, binding.id)!
+    expect(renewed.cert_expires_at!).toBeGreaterThan(firstExpiry)
+    expect(renewed.cert_renewed_at).not.toBeNull()
+    expect(renewed.cert_status).toBe('deployed')
+    expect(renewed.status).toBe('active')
+  })
+
+  test('renewal failure keeps the old cert files and config serving', async () => {
+    const binding = activeBinding()
+    const worker = makeWorker()
+    createCertTask(db, { domain_id: binding.id, hostname: HOST, kind: 'issue', bind_version: 1 })
+    await worker.drain()
+    const good = getCustomDomainById(db, binding.id)!
+    const confBefore = readFileSync(join(config.nginxConfDir, HOST + '.conf'), 'utf8')
+    const keyBefore = readFileSync(join(config.certDir, HOST, 'privkey.pem'), 'utf8')
+
+    updateCustomDomain(db, binding.id, { cert_expires_at: Date.now() + 5 * 24 * 3600 * 1000 })
+    const failing = makeWorker([HOST])
+    await failing.tick()
+    await failing.drain()
+    const after = getCustomDomainById(db, binding.id)!
+    expect(after.cert_status).toBe('failed')
+    expect(after.last_error_code).toBe('RENEW_FAILED')
+    // Still active: routing continues on the old (still-valid) certificate.
+    expect(after.status).toBe('active')
+    expect(readFileSync(join(config.nginxConfDir, HOST + '.conf'), 'utf8')).toBe(confBefore)
+    expect(readFileSync(join(config.certDir, HOST, 'privkey.pem'), 'utf8')).toBe(keyBefore)
+    expect(good.cert_expires_at).not.toBeNull()
+  })
+
+  test('expired cert: marked expired, self-heals via renewal when executor recovers', async () => {
+    const binding = activeBinding()
+    updateCustomDomain(db, binding.id, { status: 'active', cert_status: 'deployed', cert_expires_at: Date.now() - 1000 })
+    const worker = makeWorker()
+    await worker.tick()
+    // One tick: scan marks expired + enqueues renew, then runs the renew → new cert.
+    const after = getCustomDomainById(db, binding.id)!
+    expect(after.status).toBe('active')
+    expect(after.cert_status).toBe('deployed')
+    expect(after.cert_expires_at!).toBeGreaterThan(Date.now())
+  })
+
+  test('expired cert stays expired while renewal keeps failing', async () => {
+    const binding = activeBinding()
+    updateCustomDomain(db, binding.id, { status: 'active', cert_status: 'deployed', cert_expires_at: Date.now() - 1000 })
+    const worker = makeWorker([HOST])
+    await worker.tick()
+    await worker.drain()
+    const after = getCustomDomainById(db, binding.id)!
+    expect(after.status).toBe('active')
+    expect(after.cert_status).toBe('expired')
+    expect(after.last_error_code).toBe('RENEW_FAILED')
+  })
+})
+
+describe('CertWorker stale tasks and unbind race', () => {
+  test('task with stale bind_version is rejected without touching state', async () => {
+    const binding = activeBinding()
+    updateCustomDomain(db, binding.id, { status: 'active', cert_status: 'deployed' })
+    const t = createCertTask(db, { domain_id: binding.id, hostname: HOST, kind: 'issue', bind_version: 1 })
+    updateCustomDomain(db, binding.id, { bind_version: 2 }) // rebound since
+    const worker = makeWorker()
+    await worker.drain()
+    expect(getCertTaskById(db, t!.id)!.status).toBe('rejected')
+    expect(getCustomDomainById(db, binding.id)!.cert_status).toBe('deployed')
+  })
+
+  test('unbind while issue queued: issue rejected, cleanup wins, row and files removed', async () => {
+    const binding = activeBinding()
+    const issueTask = createCertTask(db, { domain_id: binding.id, hostname: HOST, kind: 'issue', bind_version: 1 })
+    // Simulate the unbind path (service.unbindBindingRow's DB effects):
+    const version = 2
+    updateCustomDomain(db, binding.id, { bind_version: version, status: 'unbinding', verification_token_hash: null })
+    const cleanupTask = createCertTask(db, { domain_id: binding.id, hostname: HOST, kind: 'cleanup', bind_version: version })
+
+    const worker = makeWorker()
+    // Run the stale issue task explicitly: it must be rejected, not applied.
+    await worker.runTask(issueTask!)
+    expect(getCertTaskById(db, issueTask!.id)!.status).toBe('rejected')
+    expect(getCustomDomainById(db, binding.id)!.cert_status).not.toBe('deployed')
+
+    // Then the queue runs cleanup; the binding row (and via ON DELETE CASCADE
+    // its task rows) disappear together with the deployed files.
+    await worker.drain()
+    expect(getCustomDomainById(db, binding.id)).toBeUndefined()
+    expect(getCertTaskById(db, cleanupTask!.id)).toBeUndefined() // cascade
+    expect(getCertTaskById(db, issueTask!.id)).toBeUndefined() // cascade
+    expect(existsSync(join(config.nginxConfDir, HOST + '.conf'))).toBe(false)
+    expect(existsSync(join(config.certDir, HOST))).toBe(false)
+  })
+})
+
+describe('CertWorker restart recovery', () => {
+  test('a task stuck in running is requeued and completes', async () => {
+    const binding = activeBinding()
+    const t = createCertTask(db, { domain_id: binding.id, hostname: HOST, kind: 'issue', bind_version: 1 })
+    // Simulate a crash mid-run.
+    updateCertTask(db, t!.id, { status: 'running' })
+
+    const worker = makeWorker()
+    worker.recover()
+    await worker.drain()
+
+    expect(getCustomDomainById(db, binding.id)!.status).toBe('active')
+    expect(getCertTaskById(db, t!.id)!.status).toBe('done')
+  })
+})
+
+describe('buildExecutorFromConfig', () => {
+  test('dry-run by default, acme when configured', () => {
+    expect(buildExecutorFromConfig(config).name).toBe('dry-run')
+    const acmeWorker = buildExecutorFromConfig({ ...config, certExecutor: 'acme' })
+    expect(acmeWorker.name).toBe('acme')
+  })
+})

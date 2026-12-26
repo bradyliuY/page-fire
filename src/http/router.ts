@@ -6,8 +6,9 @@ import type { IncomingMessage, ServerResponse } from 'http'
 import type Database from 'better-sqlite3'
 import { serve404, serve401, serveFile, serveHtmlWithCounter, resolveServePath, serveSite404 } from './serve.js'
 import { ViewCounter } from './counter.js'
-import { getTokenBySpaceId, getDeploymentByDid } from '../db/repo.js'
+import { getTokenBySpaceId, getTokenById, getDeploymentByDid, getActiveBindingForHost } from '../db/repo.js'
 import { pathHasDotDotSegment } from '../core/validate.js'
+import { normalizeHostname } from '../core/custom-domain.js'
 import { hashToken } from '../auth.js'
 import { renderHome } from './home.js'
 import { renderDashboard } from './dashboard.js'
@@ -264,33 +265,50 @@ export async function handleRequest(
 
   const scheme = baseDomains.includes('localhost') ? 'http' : 'https'
 
-  // Not one of ours → 404. Otherwise strip the matched domain to get the
-  // subdomain: <did>-<space_id> or <space_id>
-  // Legacy format <did>--<space_id> is also supported for backward compatibility
-  if (!apex) {
-    serve404(res)
-    return
-  }
-  const sub = host.slice(0, host.length - apex.length - 1)
-
+  let token: ReturnType<typeof getTokenBySpaceId> | undefined
+  let deployment: ReturnType<typeof getDeploymentByDid> | undefined
   let did: string | null = null
-  let spaceId: string
+  let isCustomHost = false
 
-  if (sub.includes('--')) {
-    // Legacy: <did>--<space_id>
-    const idx = sub.lastIndexOf('--')
-    did = sub.slice(0, idx)
-    spaceId = sub.slice(idx + 2)
-  } else if (sub.includes('-')) {
-    // Current: <did>-<space_id> (did=6 chars, space_id=8 chars, both [a-z0-9])
-    const idx = sub.indexOf('-')
-    did = sub.slice(0, idx)
-    spaceId = sub.slice(idx + 1)
+  if (!apex) {
+    // Not a platform domain → exact custom-domain binding lookup. Only
+    // 'active' bindings route; unknown hosts never fall back to any site.
+    let normalized: string | null = null
+    try { normalized = normalizeHostname(host) } catch { /* unparseable host → 404 */ }
+    const bound = normalized ? getActiveBindingForHost(db, normalized) : undefined
+    if (!bound || bound.binding.token_id !== bound.deployment.token_id) {
+      serve404(res)
+      return
+    }
+    token = getTokenById(db, bound.binding.token_id)
+    deployment = bound.deployment
+    did = deployment.did
+    isCustomHost = true
   } else {
-    spaceId = sub
+    // Platform subdomain: strip the matched domain to get the subdomain:
+    // <did>-<space_id> or <space_id>
+    // Legacy format <did>--<space_id> is also supported for backward compatibility
+    const sub = host.slice(0, host.length - apex.length - 1)
+
+    let spaceId: string
+
+    if (sub.includes('--')) {
+      // Legacy: <did>--<space_id>
+      const idx = sub.lastIndexOf('--')
+      did = sub.slice(0, idx)
+      spaceId = sub.slice(idx + 2)
+    } else if (sub.includes('-')) {
+      // Current: <did>-<space_id> (did=6 chars, space_id=8 chars, both [a-z0-9])
+      const idx = sub.indexOf('-')
+      did = sub.slice(0, idx)
+      spaceId = sub.slice(idx + 1)
+    } else {
+      spaceId = sub
+    }
+
+    token = getTokenBySpaceId(db, spaceId)
   }
 
-  const token = getTokenBySpaceId(db, spaceId)
   if (!token || token.status !== 'active') {
     serve404(res)
     return
@@ -302,7 +320,9 @@ export async function handleRequest(
     return
   }
 
-  const deployment = getDeploymentByDid(db, did)
+  if (!deployment) {
+    deployment = getDeploymentByDid(db, did)
+  }
   if (!deployment || deployment.token_id !== token.id) {
     serve404(res)
     return
@@ -458,8 +478,11 @@ export async function handleRequest(
   // Serve HTML files with view counter injection (when counter is enabled).
   // ext comes from the resolved file, so directory indexes and SPA-fallback
   // responses get the same OG/favicon/counter treatment as direct .html hits.
+  // page_url/site_name follow the host the visitor actually used — a custom
+  // domain must not be handed platform URLs in canonical/OG tags.
   const ext = extname(resolved.filePath)
   if (counter && (ext === '.html' || ext === '.htm')) {
+    const canonicalHost = isCustomHost ? host : deployment.domain
     serveHtmlWithCounter(res, resolved.filePath, {
       views: counter.getViews(deployment.did),
       created_at: deployment.created_at,
@@ -470,9 +493,9 @@ export async function handleRequest(
       og_image: deployment.og_image,
       wechat_app_id: token.wechat_app_id,
       wechat_sign_api: wechatSignApi,
-      logo_url: `${scheme}://${apex}/logo.png`,
-      page_url: `${scheme}://${deployment.domain}/`,
-      site_name: apex,
+      logo_url: `${scheme}://${apex ?? host}/logo.png`,
+      page_url: `${scheme}://${canonicalHost}/`,
+      site_name: apex ?? host,
     }, { req, cspOverride })
     return
   }

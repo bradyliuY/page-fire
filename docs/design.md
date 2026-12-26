@@ -386,3 +386,18 @@ pagefire/
 - **限流**:对外页面访问与 MCP 写入面都应限流(nginx `limit_req` 或进程内),防爬/防刷部署。
 - 纯静态不支持服务端逻辑(无后端 API),这正是安全性的来源;如需动态能力应另起独立受限服务,不混入本服务。
 - CLI 手动发 token 不适合大规模对外,留待第三阶段做自助注册。
+
+---
+
+## 13. 自定义域名映射与托管证书(已实现,2026-12)
+
+在设计文档层面补记本文档定稿之后的增量设计。权威实现见 `src/domains/`,会话级方案见 [plans/custom-domain-and-managed-tls.md](plans/custom-domain-and-managed-tls.md),运维启用见 [DEPLOY.md](DEPLOY.md) 的对应章节。
+
+**决策**:沿用「nginx 终止 TLS + acme.sh」入口,不引入 Caddy/Cloudflare。平台做「自定义域名 → deployment」的精确映射;通配域名、根域名产品化接入、用户上传证书、自动改客户 DNS 均明确不做(第一版仅支持子域名 CNAME)。
+
+- **数据模型**:`custom_domains` 表(hostname 全局唯一,绑定/验证/DNS/证书三组状态,`bind_version` 用于任务幂等),`cert_tasks` 持久化任务队列(部分唯一索引保证同一域名单一开放任务)。`deployment_id` 不带外键 —— 绑定在「解绑清理」期间会短暂长于其部署;删站时绑定被标记 `unbinding` 并排队清理,防同 did 重建继承旧域名。
+- **所有权验证**:随机 64-hex 验证值,SHA-256 哈希入库(明文仅在创建/轮换时返回一次);TXT 记录 `_pagefire-verification.<域名>`,48h 有效期,配额与限流(10 次/时/绑定)。
+- **路由**:`router.ts` 在平台域名不匹配时按规范化 Host 精确查找 `active` 绑定,复用整条站点服务流程(口令门、过期、token 停用、SPA、计数器注入);`api.ts` 入口按平台域名隔离 —— 自定义域名/未知主机**永远打不到账户 API**。注入页面的 OG/canonical/`page_url` 跟随访客实际 Host,不把平台地址硬编码进客户域名响应。
+- **证书管线**:`cert_tasks` 单飞串行(nginx 配置发布是全局临界区),重启恢复(`running` → 重新入队),`bind_version` 拒绝过期任务,退避重试(1h/4h/12h/24h,5 次后停)。执行器两种:`dry-run`(本地/测试,写占位 PEM)与 `acme`(生产,`spawn` 参数数组驱动 acme.sh HTTP-01,不进 shell;staging/正式 CA 由配置切换)。续期失败保留旧证书与旧配置,到期标记 `expired` 但不停路由。
+- **nginx 发布**:staged → 结构检查 + 运维检查命令 → 原子 rename → 失败回滚上一份配置(尽力 reload);每域名独立文件,`include` 一行接入。reload 成功只记为「配置已发布」,不等于「证书已上线」—— 上线以外部探测为准。
+- **权限边界**:Web 进程不持 root shell/Docker socket;仅以参数数组执行运维配置的两条命令模板(检查/reload)。私钥只落 `certDir/<域名>/`,不进 DB、不进 API、不进日志;解绑清理即删。

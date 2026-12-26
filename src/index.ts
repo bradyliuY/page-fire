@@ -3,6 +3,7 @@ import { openDb } from './db/migrate.js'
 import { startMcpServer } from './mcp/server.js'
 import { startHttpServer } from './http/server.js'
 import { ViewCounter } from './http/counter.js'
+import { CertWorker, buildExecutorFromConfig, buildPublisherFromConfig } from './domains/cert-worker.js'
 
 // Safety net: a single bad request (e.g. a stream error) must never take down the whole
 // server. Node 20 terminates on unhandled rejections by default — log and keep serving instead.
@@ -19,6 +20,14 @@ async function main() {
   const counter = new ViewCounter(db)
   counter.start()
 
+  // Custom-domain certificate task worker (single-flight; no-op unless the
+  // feature flag is on, and harmless in dry-run executor mode).
+  const certWorker = new CertWorker(db, config, {
+    executor: buildExecutorFromConfig(config),
+    publisher: buildPublisherFromConfig(config),
+  })
+  if (config.customDomainsEnabled) certWorker.start()
+
   const [mcpServer, httpServer] = await Promise.all([
     startMcpServer(db, config),
     startHttpServer(db, config, counter),
@@ -27,6 +36,7 @@ async function main() {
   function shutdown(signal: string) {
     console.log(`[pagefire] ${signal} received, shutting down...`)
     counter.stop()
+    certWorker.stop()
     httpServer.close()
     db.close()
     process.exit(0)

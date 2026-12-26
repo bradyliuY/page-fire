@@ -117,9 +117,21 @@ HTML 另有 `serveHtmlWithCounter`：注入 favicon 家族 + OG/Twitter 卡片 m
 
 默认 CSP 较宽（`script-src` 含 `'unsafe-inline' 'unsafe-eval' https:`），因为要支持用户上传的任意静态站。部署级自定义 CSP 会被 `buildSecurityHeaders`/`enforceMinimumCsp` 合并，强制补回 `script-src 'unsafe-inline'`、`style-src 'unsafe-inline'`、`connect-src 'self'` —— 否则注入的计数器脚本会被自己的 CSP 拦掉。CSP 值在发布时校验（长度 + 控制字符，控制字符会让 `setHeader` 抛错变 500）。
 
+### 自定义域名与托管证书(`src/domains/`)
+
+用户把自有子域名绑定到站点：DNS 加 CNAME(指向 `PAGEFIRE_CUSTOM_DOMAIN_TARGET`)+ TXT(`_pagefire-verification.<域名>`,SHA-256 哈希入库、48h 有效)→ 控制台「检测」通过后自动异步签发部署证书。默认**关闭**（`PAGEFIRE_CUSTOM_DOMAINS`），默认执行器 `dry-run`（写占位 PEM，本地全链路可测），生产切 `acme`（spawn 参数数组驱动 acme.sh HTTP-01，不进 shell）。要点：
+
+- **路由**（`router.ts`）：平台域名不匹配时按规范化 Host 精确查 `active` 绑定 → 复用整条站点服务流程；未知主机不回退任何站点。**`api.ts` 入口按平台域名隔离**——非平台域名的 `/api/*` 一律 404（改路由时别漏这层）。OG/canonical/`page_url` 跟随请求 Host。
+- **绑定生命周期**（`domains/service.ts`）：`pending → verified → active → unbinding`；配额（每用户 10）+ 检测限流（10/时/绑定）+ 重试限流。验证值只在创建/轮换时返回一次。
+- **任务队列**（`domains/cert-worker.ts`）：`cert_tasks` 表持久化，单飞串行（nginx 配置发布是全局临界区）、重启恢复、`bind_version` 幂等（解绑/换绑使旧任务失效）、退避重试（1h→24h，5 次后停）。续期失败**保留旧证书与旧配置继续服务**，到期标记 `expired` 不停路由。
+- **nginx 发布**（`domains/nginx-publisher.ts` + `nginx-template.ts`）：每域名独立 conf，staged → 结构检查 + 运维检查命令（`PAGEFIRE_NGINX_CHECK_CMD`）→ 原子 rename → reload → 失败回滚上一份。reload 成功 ≠ 证书上线（上线以外部探测为准）。
+- **失效联动**：删部署（web `api.ts` 与 MCP `delete-deployment.ts` 两路）都必须调 `invalidateBindingsForDeployment` —— 防 same-did 重建继承旧域名。`custom_domains.deployment_id` 故意不带外键（清理期绑定长于部署）；`cert_tasks.domain_id` 带 `ON DELETE CASCADE`。
+- **私钥边界**：只落 `PAGEFIRE_CERT_DIR/<域名>/`，不进 DB、不进 API 响应（`certificate_ref` 序列化时恒为 null）、不进日志。
+
 ## 测试
 
 - `test/unit/` 27 个文件，vitest + Node 环境，**纯函数为主、多用临时目录，不强依赖完整服务**（`auth.test.ts` 用 `better-sqlite3` `:memory:`）。改动 serve/router/headers/markdown 后重点跑：`serve-file`、`serve-html-counter`、`resolve-serve-path`、`etag`、`counter-inject`、`csp`、`base-domain`、`html-templates`。
+- 自定义域名相关（改 `src/domains/`、router 自定义分支、`api.ts` 域名端点后重点跑）：`custom-hostname`、`custom-domain-route`、`custom-domain-api`、`dns-verify`、`cert-worker`、`nginx-publisher`。
 - `test/integration/` 仅两个 TODO 占位（断言恒真），要跑起来需完整服务。
 - **守卫测试**（都在 `test/unit/`，用 `git ls-files` 扫已提交文件，专门防「同一个事实写在两处然后漂移」）：
   - `html-templates.test.ts` —— 遍历 `src/http/*.ts` 检查 HTML 属性里的弯引号，内联模板最常见的静默错误。
@@ -142,6 +154,7 @@ HTML 另有 `serveHtmlWithCounter`：注入 favicon 家族 + OG/Twitter 卡片 m
 - nginx 反代（复用同机已有 nginx 容器，host network，只追加 server 块）: `*.pagefire` → `127.0.0.1:4000`，`mcp.pagefire` → `127.0.0.1:4100`
 - 备份 `/opt/pagefire/scripts/backup.sh`（cron `37 3 * * *`）—— 源码就是仓库里的 `scripts/backup.sh`，改动后需手动 `cp` 到服务器该路径
 - **服务器地址、SSH 凭据、证书/DNS/nginx 具体操作一律见 `docs/deploy/`（已 gitignore，含私钥）** —— 本文件随公开仓库提交，**不要写入主机 IP、密钥路径、内部服务名或端口占用情况**。
+- 自定义域名 + 托管证书：代码已具备（见「架构要点」），**线上未启用**（默认关闭）；运维启用步骤与回退见 `docs/DEPLOY.md` 的对应章节。
 - 本地默认数据目录是 `./dev-data/`（`dev-data/` 已 gitignore），不是 `/var/pagefire`
 
 ## 文档

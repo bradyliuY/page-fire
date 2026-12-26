@@ -257,3 +257,69 @@ pm2 restart pagefire
 ## 接入 MCP 客户端
 
 部署完成后,把 token 填进 MCP 客户端,见 [docs/MCP_GUIDE.md](MCP_GUIDE.md)(支持 HTTP 直连 / stdio 桥接 / `pagefire-mcp` npm 包三种接法)。
+
+## 自定义域名与托管证书(可选功能)
+
+PageFire 支持用户把自己的域名(如 `www.customer.example`)绑定到自己的站点:平台验证所有权与解析后,自动申请、部署、续期证书。实现见 `src/domains/`,设计方案见 [`plans/custom-domain-and-managed-tls.md`](plans/custom-domain-and-managed-tls.md)。
+
+### 工作方式
+
+- nginx 仍是 TLS 终止方;PageFire 只做「域名 → 站点」映射。每个自定义域名一份独立 nginx 配置(`<NGINX_CONF_DIR>/<域名>.conf`,由 PageFire 的证书任务生成、检查、原子发布,失败自动回退上一份)。
+- 证书由内置任务执行器签发(HTTP-01,验证文件写独立 webroot,由 80 端口的 nginx 直接服务,不经过 PageFire 路由、不受任何站点口令保护影响)。签发、续期、解绑清理全部由单进程内的持久化任务队列串行执行,重启自动恢复。
+- 用户流程:控制台选站点 → 填域名 → 在自己的 DNS 服务商加一条 CNAME(指向接入目标)加一条 TXT(所有权验证)→ 点「检测」→ 验证与解析都通过后自动排队签发,几分钟内生效。
+- 续期:证书到期前 `PAGEFIRE_CERT_RENEW_DAYS` 天自动续;失败退避重试,**旧证书与旧配置保持不动,站点持续可访问**,后台显示失败原因。
+- 解绑/删站:立即停止路由,任务队列撤下该域名的 nginx 配置并按保留策略删除私钥。
+
+### 启用前,运维需要准备(一次性)
+
+1. **接入目标域名**:选一个子域名(如 `custom.pagefire.yourdomain.com`)作为用户 CNAME 的指向。它必须真实配置并能到达 PageFire 入口——最简单的做法是在 nginx 追加一个 server 块把它反代到 4000,并给它配好证书(可复用泛解析证书)。
+2. **nginx 配置发布目录**:PageFire 会对每个域名在这里写 `<域名>.conf`。在主 nginx 配置里加**一行 include**(只做加法,不改现有配置):
+
+   ```nginx
+   # http {} 块内追加:
+   include /var/pagefire/nginx-domains/*.conf;
+   ```
+
+3. **80 端口可达**:HTTP-01 验证要求公网 80 端口能到达该 nginx。每份生成的配置自带 `/.well-known/acme-challenge/` 的 webroot location 与 80→443 跳转。
+4. **检查与 reload 命令**:PageFire 发布配置前会用你给定的命令模板做 `nginx -t` 类检查,reload 成功后才算部署(命令经参数数组执行,不经过 shell;`{conf}` 占位符会被替换为配置目录)。
+
+### 环境变量
+
+| 变量 | 说明 | 生产示例 |
+|------|------|----------|
+| `PAGEFIRE_CUSTOM_DOMAINS` | 总开关,默认关 | `true` |
+| `PAGEFIRE_CUSTOM_DOMAIN_TARGET` | 用户 CNAME 的接入目标 | `custom.pagefire.yourdomain.com` |
+| `PAGEFIRE_CERT_DIR` | 每域名证书目录 | `/var/pagefire/certs` |
+| `PAGEFIRE_ACME_WEBROOT` | HTTP-01 验证 webroot | `/var/pagefire/acme-webroot` |
+| `PAGEFIRE_CERT_EXECUTOR` | `dry-run`(模拟签发,默认)或 `acme`(acme.sh) | `acme` |
+| `PAGEFIRE_ACME_CA` | acme.sh 的 `--server` 别名 | `letsencrypt`(先验证用 `letsencrypt_test`) |
+| `PAGEFIRE_ACME_HOME` | acme.sh 状态目录 | `/opt/pagefire/.acme.sh`(留空用默认) |
+| `PAGEFIRE_NGINX_CONF_DIR` | 每域名 nginx 配置发布目录 | `/var/pagefire/nginx-domains` |
+| `PAGEFIRE_NGINX_CHECK_CMD` | 配置检查命令模板 | `nginx -t` |
+| `PAGEFIRE_NGINX_RELOAD_CMD` | reload 命令模板 | `nginx -s reload` |
+| `PAGEFIRE_CERT_RENEW_DAYS` | 到期前多少天续期 | `30` |
+
+> acme.sh 需已安装(`curl https://get.acme.sh | sh`)且在 PATH 里;它会以 HTTP-01 方式签发,**不读取任何 DNS API 凭据**。
+
+### 启用步骤与验证
+
+```bash
+# 1. 配置 .env(上面的表),先把 CA 指到 staging 验证全链路
+# 2. 重启服务(pm2 restart pagefire),证书任务 worker 随之启动
+# 3. 用测试域名走一遍:控制台绑定 → 加 DNS 记录 → 检测 → 等签发
+# 4. 核对产物:
+ls /var/pagefire/nginx-domains/          # 出现 <域名>.conf
+ls /var/pagefire/certs/<域名>/           # fullchain.pem + privkey.pem(权限 600 更佳)
+nginx -t                                 # PageFire 已自己检查过,这里可再人工复核
+# 5. 外部探测(签发成功 ≠ 上线成功):
+curl -sI https://www.customer.example/ | head -1     # → HTTP/2 200
+openssl s_client -connect www.customer.example:443 -servername www.customer.example </dev/null 2>/dev/null | openssl x509 -noout -subject -dates
+# 6. staging 全链路通过后,切 PAGEFIRE_ACME_CA=letsencrypt 再走一遍正式域名
+```
+
+### 回退
+
+- **关闭功能**: `.env` 里 `PAGEFIRE_CUSTOM_DOMAINS=false` → `pm2 restart pagefire`。用户绑定不再生效(路由立即 404),但已发布的 nginx 配置与证书文件留在原地,可手动清理或保留。
+- **撤下某个域名**: 让用户在后台解绑,或手动删除 `<NGINX_CONF_DIR>/<域名>.conf` 后 `nginx -s reload`。
+- **签发故障**: 任务按 1h/4h/12h/24h 退避自动重试;期间旧证书继续服务。连续失败会在后台显示错误码,可用「重试」手动再排队。
+- **完全回滚**: 删掉 nginx 里的 include 行 + reload,再关闭功能开关。数据库新增的 `custom_domains` / `cert_tasks` 表不影响其它功能,无需迁移回去。

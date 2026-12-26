@@ -117,7 +117,21 @@ h1{font-size:23px;font-weight:680;letter-spacing:-.5px}
 .bdg{font-size:10.5px;padding:1px 7px;border-radius:5px;border:1px solid var(--bdr);color:var(--dim);font-weight:500;white-space:nowrap}
 .bdg.lock{color:var(--fire2);border-color:rgba(249,115,22,.3);background:var(--fire-dim)}
 .bdg.pin{color:var(--green);border-color:rgba(74,222,128,.3)}
+.bdg.ok{color:var(--green);border-color:rgba(74,222,128,.3);background:rgba(74,222,128,.06)}
+.bdg.warn{color:#eab308;border-color:rgba(234,179,8,.35);background:rgba(234,179,8,.06)}
+.bdg.err{color:var(--red);border-color:rgba(248,113,113,.35);background:rgba(248,113,113,.06)}
 .dact{display:flex;gap:6px;flex-shrink:0}
+
+/* custom domains */
+.records{border:1px solid var(--bdr);border-radius:10px;overflow:hidden;margin:14px 0}
+.rrow{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--bdr);font-size:12.5px}
+.rrow:last-child{border-bottom:none}
+.rtype{font-weight:600;color:var(--fire2);width:52px;flex-shrink:0;font-family:'SF Mono',ui-monospace,monospace}
+.rname{width:190px;flex-shrink:0;color:var(--muted);font-family:'SF Mono',ui-monospace,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rval{flex:1;min-width:0;color:var(--txt);font-family:'SF Mono',ui-monospace,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr}
+select{width:100%;background:#0a0a0b;border:1px solid var(--bdr);border-radius:9px;padding:10px 13px;color:var(--txt);font-size:14px;outline:none;transition:.15s;font-family:inherit}
+select:focus{border-color:rgba(249,115,22,.5);box-shadow:0 0 0 3px var(--fire-dim)}
+.dnote{font-size:12px;color:var(--muted);background:var(--sur);border:1px solid var(--bdr);border-radius:8px;padding:9px 12px;margin-bottom:14px;line-height:1.7}
 
 /* modal */
 .ov{display:none;position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.6);backdrop-filter:blur(5px);align-items:center;justify-content:center;padding:16px}
@@ -171,6 +185,7 @@ input:focus{border-color:rgba(249,115,22,.5);box-shadow:0 0 0 3px var(--fire-dim
     <button class="snav active" data-pane="overview" onclick="switchPane('overview')"><span class="si">▦</span>${D.side.overview}</button>
     <button class="snav" data-pane="keys" onclick="switchPane('keys')"><span class="si">🔑</span>${D.side.keys}</button>
     <button class="snav" data-pane="deploy" onclick="switchPane('deploy')"><span class="si">📦</span>${D.side.deploy}</button>
+    <button class="snav" data-pane="domains" onclick="switchPane('domains')"><span class="si">🌐</span>${D.side.domains}</button>
     <button class="snav" data-pane="account" onclick="switchPane('account')"><span class="si">⚙</span>${D.side.account}</button>
     <a class="snav-link" href="${lang === 'en' ? '/en/playground' : '/playground'}"><span class="si">⚡</span>${D.side.playgroundLink}</a>
   </aside>
@@ -219,6 +234,18 @@ input:focus{border-color:rgba(249,115,22,.5);box-shadow:0 0 0 3px var(--fire-dim
         <div class="sub">${D.deploy.sub}</div>
       </div></div>
       <div id="deploy-list"></div>
+    </section>
+
+    <!-- custom domains -->
+    <section class="pane" id="pane-domains">
+      <div class="head">
+        <div>
+          <h1>${D.domains.title}</h1>
+          <div class="sub">${D.domains.sub}</div>
+        </div>
+        <button class="btn-primary" id="domain-add-btn" onclick="openDomainAdd()">${D.domains.btnAdd}</button>
+      </div>
+      <div id="domain-list"></div>
     </section>
 
     <!-- account -->
@@ -300,11 +327,45 @@ input:focus{border-color:rgba(249,115,22,.5);box-shadow:0 0 0 3px var(--fire-dim
 
 <div class="toast" id="toast"></div>
 
+<!-- bind custom domain modal -->
+<div class="ov" id="ov-domain">
+  <div class="modal" style="max-width:560px">
+    <button class="x" onclick="closeModal('ov-domain')">×</button>
+    <div id="domain-step-form">
+      <h2>${D.modal.domainAddTitle}</h2>
+      <div class="mdesc">${D.modal.domainAddDesc}</div>
+      <div class="err" id="d-err"></div>
+      <div class="field">
+        <label>${D.modal.labelDomainSite}</label>
+        <select id="d-site"></select>
+      </div>
+      <div class="field">
+        <label>${D.modal.labelDomainHost}</label>
+        <input id="d-host" placeholder="${D.modal.phDomainHost}" maxlength="253" autocapitalize="off" spellcheck="false">
+        <div class="hint">${D.modal.domainHint}</div>
+      </div>
+      <button class="btn-primary" id="d-btn" onclick="addDomain()">${D.modal.btnDomainNext}</button>
+    </div>
+    <div id="domain-step-records" style="display:none">
+      <h2>${D.modal.domainRecordsTitle}</h2>
+      <div class="mdesc" id="d-records-sub"></div>
+      <div class="records">
+        <div class="rrow"><span class="rtype">CNAME</span><span class="rname" id="d-cname-name"></span><span class="rval" id="d-cname-value"></span><button class="copy" id="d-copy-cname">${D.modal.btnCopy}</button></div>
+        <div class="rrow"><span class="rtype">TXT</span><span class="rname" id="d-txt-name"></span><span class="rval" id="d-txt-value"></span><button class="copy" id="d-copy-txt">${D.modal.btnCopy}</button></div>
+      </div>
+      <div class="warn-once">${D.modal.domainVerifyOnce}</div>
+      <div class="dnote">${D.modal.domainRecordsNote}</div>
+      <button class="btn-primary" onclick="finishDomainAdd()">${D.modal.btnDone}</button>
+    </div>
+  </div>
+</div>
+
 <script>
 const $ = id => document.getElementById(id)
 const baseDomain = ${JSON.stringify(baseDomain)}
 const _t = ${_t}
-const state = { keys: [], groups: [], me: null }
+const DOM = ${JSON.stringify(D.domains)}
+const state = { keys: [], groups: [], me: null, domains: [], domainMeta: { enabled: false, cname_target: '', quota: null } }
 
 async function api(path, opts) {
   const r = await fetch(path, { credentials: 'same-origin', ...opts })
@@ -334,6 +395,7 @@ async function init() {
   } catch { return }
   loadKeys()
   loadDeployments()
+  loadDomains()
 }
 
 function renderOverview() {
@@ -453,6 +515,179 @@ function copyFallback(t, ok, fail) {
   copied ? ok() : fail()
 }
 function copyUrl(btn){ copyText(btn.dataset.url, () => toast(_t.linkCopied), () => toast(_t.copyFail)) }
+
+// ── Custom domains ────────────────────────────────────────────────────────
+async function loadDomains() {
+  let data
+  try { data = await (await api('/api/domains')).json() } catch { return }
+  state.domains = data.domains || []
+  state.domainMeta = { enabled: data.enabled, cname_target: data.cname_target, quota: data.quota || null }
+  renderDomains()
+}
+
+function domainBadge(label, cls) {
+  return '<span class="bdg ' + cls + '">' + esc(label) + '</span>'
+}
+function bindBadgeCls(s) { return s === 'active' ? 'ok' : s === 'unbinding' ? 'warn' : '' }
+function dnsBadgeCls(s) { return s === 'ok' ? 'ok' : s === 'error' ? 'err' : '' }
+function certBadgeCls(s) {
+  if (s === 'deployed' || s === 'issued') return 'ok'
+  if (s === 'failed' || s === 'expired') return 'err'
+  if (s === 'queued' || s === 'issuing' || s === 'renewing') return 'warn'
+  return ''
+}
+function domainErrText(b) {
+  const code = b.dns_error_code || b.last_error_code
+  if (!code) return ''
+  return (DOM.errMap && DOM.errMap[code]) || code
+}
+
+function renderDomains() {
+  const el = $('domain-list')
+  const btn = $('domain-add-btn')
+  if (!state.domainMeta.enabled) {
+    btn.style.display = 'none'
+    el.innerHTML = '<div class="card"><h3>🌐</h3>' + esc(DOM.featureDisabled) + '</div>'
+    return
+  }
+  btn.style.display = ''
+  if (!state.domains.length) {
+    el.innerHTML = '<div class="group"><div class="empty"><div class="e-ico">🌐</div><p>' + esc(DOM.emptyTitle) + '</p></div></div>'
+    return
+  }
+  const rows = state.domains.map(b => {
+    const siteBadge = b.site_state && b.site_state !== 'ok'
+      ? domainBadge((DOM.siteStateMap && DOM.siteStateMap[b.site_state]) || b.site_state, 'warn') : ''
+    const err = domainErrText(b)
+    const errLine = err ? '<div style="font-size:11.5px;color:var(--red);margin-top:3px">' + esc(err) + '</div>' : ''
+    const expiry = b.cert_expires_at ? fmtDate(b.cert_expires_at) : DOM.certNever
+    const actions =
+      '<button class="icon-btn" title="' + esc(DOM.titleCheck) + '" data-id="' + esc(b.id) + '" onclick="checkDomain(this)">⟳</button>' +
+      (b.cert_status === 'failed' ? '<button class="icon-btn" title="' + esc(DOM.titleRetry) + '" data-id="' + esc(b.id) + '" onclick="retryDomain(this)">⚡</button>' : '') +
+      (b.status === 'pending' ? '<button class="icon-btn" title="' + esc(DOM.titleRotate) + '" data-id="' + esc(b.id) + '" data-host="' + esc(b.hostname) + '" onclick="rotateDomain(this)">🔑</button>' : '') +
+      (b.status !== 'unbinding' ? '<button class="icon-btn danger" title="' + esc(DOM.titleUnbind) + '" data-id="' + esc(b.id) + '" data-name="' + esc(b.hostname) + '" onclick="unbindDomain(this)">✕</button>' : '')
+    return '<div class="drow">' +
+      '<div class="dmain">' +
+        '<div class="dtitle" style="font-family:\\'SF Mono\\',ui-monospace,monospace">' + esc(b.hostname) + ' ' + siteBadge + '</div>' +
+        '<span class="durl">' + esc(b.title || b.did) + '</span>' + errLine +
+      '</div>' +
+      '<div class="dmeta">' +
+        '<div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;max-width:300px">' +
+          domainBadge((DOM.bindMap && DOM.bindMap[b.status]) || b.status, bindBadgeCls(b.status)) +
+          domainBadge('DNS ' + ((DOM.dnsMap && DOM.dnsMap[b.dns_status]) || b.dns_status), dnsBadgeCls(b.dns_status)) +
+          domainBadge((DOM.certMap && DOM.certMap[b.cert_status]) || b.cert_status, certBadgeCls(b.cert_status)) +
+        '</div>' +
+        '<div><div class="dmv">' + expiry + '</div><div class="dml">' + esc(DOM.certExpiry) + '</div></div>' +
+      '</div>' +
+      '<div class="dact">' + actions + '</div>' +
+    '</div>'
+  }).join('')
+  el.innerHTML = '<div class="group">' + rows + '</div>'
+}
+
+function openDomainAdd() {
+  $('d-err').style.display = 'none'
+  // Populate the site picker from the deployments already loaded.
+  const sites = []
+  const seen = {}
+  for (const g of state.groups) for (const d of g.deployments) {
+    if (seen[d.did]) continue
+    if (!d.pinned && d.expires_at && new Date(d.expires_at).getTime() <= Date.now()) continue
+    seen[d.did] = true
+    sites.push({ did: d.did, title: d.title || d.did })
+  }
+  const sel = $('d-site')
+  if (!sites.length) {
+    sel.innerHTML = '<option value="">—</option>'
+    $('d-err').textContent = _t.deployPlayground
+    $('d-err').style.display = ''
+  } else {
+    sel.innerHTML = sites.map(s => '<option value="' + esc(s.did) + '">' + esc(s.title) + ' (' + esc(s.did) + ')</option>').join('')
+  }
+  $('d-host').value = ''
+  $('domain-step-form').style.display = ''
+  $('domain-step-records').style.display = 'none'
+  $('ov-domain').classList.add('show')
+  setTimeout(() => $('d-host').focus(), 50)
+}
+
+function showDomainRecords(d) {
+  $('d-records-sub').textContent = d.hostname
+  $('d-cname-name').textContent = d.cname_record || d.hostname
+  $('d-cname-value').textContent = d.cname_target || state.domainMeta.cname_target
+  $('d-txt-name').textContent = d.txt_record
+  $('d-txt-value').textContent = d.txt_value
+  $('domain-step-form').style.display = 'none'
+  $('domain-step-records').style.display = ''
+}
+
+function finishDomainAdd() { closeModal('ov-domain'); loadDomains() }
+
+async function addDomain() {
+  const err = $('d-err'); err.style.display = 'none'
+  const did = $('d-site').value
+  const hostname = $('d-host').value.trim()
+  if (!did) { err.textContent = _t.deployPlayground; err.style.display = ''; return }
+  if (!hostname) return
+  const btn = $('d-btn'); btn.disabled = true; btn.textContent = ${JSON.stringify(D.modal.btnDomainAdding)}
+  try {
+    const r = await api('/api/domains', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ did, hostname }) })
+    const d = await r.json()
+    if (!r.ok) { err.textContent = d.error || _t.opFail; err.style.display = '' }
+    else { toast(_t.domainAdded); showDomainRecords(d) }
+  } catch { err.textContent = _t.networkError; err.style.display = '' }
+  btn.disabled = false; btn.textContent = ${JSON.stringify(D.modal.btnDomainNext)}
+}
+
+async function checkDomain(btn) {
+  const id = btn.dataset.id
+  btn.textContent = '⏳'; btn.disabled = true
+  try {
+    const r = await api('/api/domains/' + encodeURIComponent(id) + '/check', { method:'POST' })
+    const d = await r.json()
+    if (r.ok) { toast(d.issuance_queued || d.issuanceQueued ? _t.certQueued : _t.domainCheckOk); loadDomains() }
+    else { toast((d.error || _t.domainCheckFail) + (d.code ? ' (' + d.code + ')' : '')); btn.textContent = '⟳'; btn.disabled = false }
+  } catch { toast(_t.networkError); btn.textContent = '⟳'; btn.disabled = false }
+}
+
+async function retryDomain(btn) {
+  const id = btn.dataset.id
+  btn.textContent = '⏳'; btn.disabled = true
+  try {
+    const r = await api('/api/domains/' + encodeURIComponent(id) + '/retry', { method:'POST' })
+    const d = await r.json()
+    if (r.ok) { toast(_t.domainRetried); loadDomains() }
+    else { toast(d.error || _t.opFail); btn.textContent = '⚡'; btn.disabled = false }
+  } catch { toast(_t.networkError); btn.textContent = '⚡'; btn.disabled = false }
+}
+
+async function rotateDomain(btn) {
+  const id = btn.dataset.id, hostname = btn.dataset.host
+  btn.textContent = '⏳'; btn.disabled = true
+  try {
+    const r = await api('/api/domains/' + encodeURIComponent(id) + '/rotate', { method:'POST' })
+    const d = await r.json()
+    if (r.ok) { showDomainRecords({ hostname, txt_record: d.txt_record, txt_value: d.txt_value }); toast(_t.verifyRotated) }
+    else toast(d.error || _t.opFail)
+  } catch { toast(_t.networkError) }
+  btn.textContent = '🔑'; btn.disabled = false
+}
+
+async function unbindDomain(btn) {
+  const id = btn.dataset.id, name = btn.dataset.name
+  if (!confirm(_t.unbindConfirm.replace('{name}', name))) return
+  btn.disabled = true
+  try {
+    const r = await api('/api/domains/' + encodeURIComponent(id), { method:'DELETE' })
+    if (r.ok) { toast(_t.domainUnbound); loadDomains() }
+    else {
+      const d = await r.json().catch(() => ({}))
+      toast(d.error || _t.opFail)
+      btn.disabled = false
+    }
+  } catch { toast(_t.networkError); btn.disabled = false }
+}
+
 async function togglePin(btn){
   const did = btn.dataset.did, pin = btn.dataset.pin === '1'
   btn.disabled = true
@@ -558,7 +793,7 @@ async function changePassword() {
 }
 async function logout() { await api('/api/logout', { method:'POST' }); location.href = '${lang === 'en' ? '/en' : '/'}' }
 
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeModal('ov-create'); closeModal('ov-reveal'); closeModal('ov-space') } })
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeModal('ov-create'); closeModal('ov-reveal'); closeModal('ov-space'); closeModal('ov-domain') } })
 init()
 </script>
 </body>

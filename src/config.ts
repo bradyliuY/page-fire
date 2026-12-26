@@ -24,6 +24,18 @@ export interface Config {
   tokenEncKey: string   // 32-byte hex for AES-256-GCM token encryption
   requireInvite: boolean // if true, registration requires a valid invite code
   wechatSignApi?: string // WeChat JS-SDK signature API endpoint (e.g. https://domain.com/api/jssdk-signature)
+  // ── Custom domains + managed TLS (see docs/plans/custom-domain-and-managed-tls.md) ──
+  customDomainsEnabled: boolean   // master feature flag (PAGEFIRE_CUSTOM_DOMAINS)
+  customDomainTarget: string      // CNAME target users must point at; default `custom.<baseDomain>`
+  certDir: string                 // per-domain certs: certDir/<hostname>/{fullchain,privkey}.pem
+  acmeWebroot: string             // HTTP-01 challenge webroot nginx serves on port 80
+  certExecutor: 'dry-run' | 'acme'
+  acmeCa: string                  // acme.sh --server alias (letsencrypt | letsencrypt_test | …)
+  acmeHome?: string               // acme.sh ACME_HOME
+  nginxConfDir: string            // where per-domain nginx server blocks are published
+  nginxCheckCmd?: string          // operator template, e.g. "docker exec <nginx-container> nginx -t"; {conf} = confDir
+  nginxReloadCmd?: string         // operator template, e.g. "docker exec <nginx-container> nginx -s reload"
+  certRenewDays: number           // renew when a cert expires within this many days
 }
 
 // Parse PAGEFIRE_BASE_DOMAIN — a single domain or a comma-separated list.
@@ -43,6 +55,20 @@ export function parseBaseDomains(raw: string): string[] {
 }
 
 const baseDomains = parseBaseDomains(process.env.PAGEFIRE_BASE_DOMAIN ?? 'localhost')
+const primaryBaseDomain = baseDomains[0] ?? 'localhost'
+
+// Trim helper: env values with quotes that some editors add.
+const envStr = (name: string): string => {
+  const v = process.env[name]
+  return v ? v.trim().replace(/^["']|["']$/g, '') : ''
+}
+
+// Cert executor: fail loud at boot rather than silently falling back to
+// dry-run — a typo here would issue placeholder certificates in production.
+const certExecutorRaw = envStr('PAGEFIRE_CERT_EXECUTOR')
+if (certExecutorRaw && certExecutorRaw !== 'dry-run' && certExecutorRaw !== 'acme') {
+  throw new Error(`PAGEFIRE_CERT_EXECUTOR 必须是 "dry-run" 或 "acme"，当前为 "${certExecutorRaw}"`)
+}
 
 export const config: Config = {
   db: process.env.PAGEFIRE_DB ?? './dev-data/pagefire.db',
@@ -50,11 +76,22 @@ export const config: Config = {
   httpHost: process.env.PAGEFIRE_HTTP_HOST ?? '127.0.0.1',
   httpPort: parseInt(process.env.PAGEFIRE_HTTP_PORT ?? '4000'),
   mcpPort: parseInt(process.env.PAGEFIRE_MCP_PORT ?? '4100'),
-  baseDomain: baseDomains[0] ?? 'localhost',
+  baseDomain: primaryBaseDomain,
   baseDomains: baseDomains.length ? baseDomains : ['localhost'],
   // Requests per token per 60s (see src/mcp/rate-limit.ts).
   rateLimit: parseInt(process.env.PAGEFIRE_RATE_LIMIT ?? '20'),
   tokenEncKey: process.env.PAGEFIRE_TOKEN_ENC_KEY ?? '0'.repeat(64), // must be overridden in production
   requireInvite: process.env.PAGEFIRE_REQUIRE_INVITE === 'true',
   wechatSignApi: process.env.WECHAT_SIGN_API || undefined,
+  customDomainsEnabled: envStr('PAGEFIRE_CUSTOM_DOMAINS') === 'true',
+  customDomainTarget: envStr('PAGEFIRE_CUSTOM_DOMAIN_TARGET') || `custom.${primaryBaseDomain}`,
+  certDir: envStr('PAGEFIRE_CERT_DIR') || './dev-data/certs',
+  acmeWebroot: envStr('PAGEFIRE_ACME_WEBROOT') || './dev-data/acme-webroot',
+  certExecutor: certExecutorRaw === 'acme' ? 'acme' : 'dry-run',
+  acmeCa: envStr('PAGEFIRE_ACME_CA') || 'letsencrypt',
+  acmeHome: envStr('PAGEFIRE_ACME_HOME') || undefined,
+  nginxConfDir: envStr('PAGEFIRE_NGINX_CONF_DIR') || './dev-data/nginx-conf',
+  nginxCheckCmd: envStr('PAGEFIRE_NGINX_CHECK_CMD') || undefined,
+  nginxReloadCmd: envStr('PAGEFIRE_NGINX_RELOAD_CMD') || undefined,
+  certRenewDays: parseInt(envStr('PAGEFIRE_CERT_RENEW_DAYS') || '30'),
 }

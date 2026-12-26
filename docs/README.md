@@ -11,6 +11,8 @@ PageFire 的文档入口。**按「你想知道什么」查，不用先猜文件
 | 把 PageFire 部署到自己的服务器 | [DEPLOY.md](DEPLOY.md) |
 | 知道系统怎么设计的、为什么这么设计 | [design.md](design.md) |
 | 查多域名是怎么落地的 | [plans/2026-09-02-multi-domain-design.md](plans/2026-09-02-multi-domain-design.md) |
+| 实施自定义域名与自动证书（待实施方案、会话提示词） | [plans/custom-domain-and-managed-tls.md](plans/custom-domain-and-managed-tls.md) |
+| 启用自定义域名与托管证书（运维步骤、回退） | [DEPLOY.md](DEPLOY.md) 的「自定义域名与托管证书」章节 |
 | 看品牌资产 / 产品设计素材 | [product-design/README.md](product-design/README.md) |
 | 贡献代码、改文档 | [../CONTRIBUTING.md](../CONTRIBUTING.md) |
 | 报告安全漏洞 | [../.github/SECURITY.md](../.github/SECURITY.md) |

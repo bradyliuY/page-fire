@@ -79,3 +79,46 @@ CREATE TABLE IF NOT EXISTS deploy_logs (
   created_at      INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_logs_created_at ON deploy_logs(created_at);
+
+CREATE TABLE IF NOT EXISTS custom_domains (
+  id                        TEXT PRIMARY KEY,
+  hostname                  TEXT UNIQUE NOT NULL,
+  user_id                   TEXT NOT NULL REFERENCES users(id),
+  token_id                  TEXT NOT NULL REFERENCES tokens(id),
+  deployment_id             TEXT NOT NULL,
+  did                       TEXT NOT NULL,
+  verification_token_hash   TEXT,
+  verification_expires_at   INTEGER,
+  verified_at               INTEGER,
+  bind_version              INTEGER NOT NULL DEFAULT 1,
+  status                    TEXT NOT NULL DEFAULT 'pending',
+  dns_status                TEXT NOT NULL DEFAULT 'pending',
+  dns_error_code            TEXT,
+  cert_status               TEXT NOT NULL DEFAULT 'none',
+  certificate_ref           TEXT,
+  cert_expires_at           INTEGER,
+  cert_renewed_at           INTEGER,
+  last_error_code           TEXT,
+  last_error                TEXT,
+  retry_at                  INTEGER,
+  created_at                INTEGER NOT NULL,
+  updated_at                INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_custom_domains_user ON custom_domains(user_id);
+CREATE INDEX IF NOT EXISTS idx_custom_domains_deployment ON custom_domains(deployment_id);
+
+CREATE TABLE IF NOT EXISTS cert_tasks (
+  id              TEXT PRIMARY KEY,
+  domain_id       TEXT NOT NULL REFERENCES custom_domains(id) ON DELETE CASCADE,
+  hostname        TEXT NOT NULL,
+  kind            TEXT NOT NULL,
+  bind_version    INTEGER NOT NULL,
+  status          TEXT NOT NULL,
+  attempts        INTEGER NOT NULL DEFAULT 0,
+  next_retry_at   INTEGER,
+  last_error      TEXT,
+  created_at      INTEGER NOT NULL,
+  updated_at      INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_cert_tasks_domain ON cert_tasks(domain_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_cert_tasks_open ON cert_tasks(domain_id, kind) WHERE status IN ('queued', 'running');

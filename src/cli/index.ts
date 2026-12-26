@@ -5,6 +5,7 @@ import { createToken, listTokens, disableToken, rotateSpaceId, getTokenBySlug, l
 import { generateTokenSecret, hashToken } from '../auth.js'
 import { generateSpaceId } from '../core/ids.js'
 import { deleteDeploymentFiles } from '../core/deploy.js'
+import { invalidateBindingsForDeployment } from '../domains/service.js'
 import { validateCustomSpaceId, ValidationError } from '../core/validate.js'
 import { DEFAULT_QUOTA_DEPLOYMENTS, DEFAULT_QUOTA_BYTES } from '../core/quota.js'
 
@@ -128,6 +129,9 @@ if (cmd === 'token') {
   for (const d of expired) {
     try {
       deleteDeploymentFiles(config.sites, d.token_id, d.did)
+      // Bindings die with the deployment (routing stops + cleanup tasks) —
+      // same invariant as the web/MCP delete paths.
+      invalidateBindingsForDeployment(db, d.id)
       insertAuditLog(db, { token_id: d.token_id, deployment_id: d.id, action: 'expire' })
       deleteDeploymentRow(db, d.did)
       cleaned++

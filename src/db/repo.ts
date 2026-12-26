@@ -61,6 +61,10 @@ export function getTokenByHash(db: Database.Database, hash: string): TokenRow | 
   return db.prepare('SELECT * FROM tokens WHERE token_hash = ?').get(hash) as TokenRow | undefined
 }
 
+export function getTokenById(db: Database.Database, id: string): TokenRow | undefined {
+  return db.prepare('SELECT * FROM tokens WHERE id = ?').get(id) as TokenRow | undefined
+}
+
 export function getTokenBySpaceId(db: Database.Database, spaceId: string): TokenRow | undefined {
   return db.prepare('SELECT * FROM tokens WHERE space_id = ?').get(spaceId) as TokenRow | undefined
 }
@@ -128,6 +132,10 @@ export function createDeployment(db: Database.Database, fields: CreateDeployment
 
 export function getDeploymentByDid(db: Database.Database, did: string): DeploymentRow | undefined {
   return db.prepare('SELECT * FROM deployments WHERE did = ?').get(did) as DeploymentRow | undefined
+}
+
+export function getDeploymentById(db: Database.Database, id: string): DeploymentRow | undefined {
+  return db.prepare('SELECT * FROM deployments WHERE id = ?').get(id) as DeploymentRow | undefined
 }
 
 export function listDeployments(db: Database.Database, tokenId: string, includeExpired = false): DeploymentRow[] {
@@ -253,6 +261,236 @@ export function getSessionUser(db: Database.Database, sid: string): UserRow | un
 
 export function deleteSession(db: Database.Database, sid: string): void {
   db.prepare('DELETE FROM sessions WHERE id = ?').run(sid)
+}
+
+// ── Custom domain bindings ──────────────────────────────────────────────────
+//
+// Hostname → deployment mapping with ownership verification and certificate
+// lifecycle state. One hostname belongs to exactly one live binding (UNIQUE);
+// one deployment may carry several bindings.
+
+export interface CustomDomainRow {
+  id: string
+  hostname: string
+  user_id: string
+  token_id: string
+  deployment_id: string
+  did: string
+  verification_token_hash: string | null
+  verification_expires_at: number | null
+  verified_at: number | null
+  bind_version: number
+  status: string            // pending | verified | active | unbinding
+  dns_status: string        // pending | checking | ok | error
+  dns_error_code: string | null
+  cert_status: string       // none | queued | issuing | issued | deployed | renewing | failed | expired
+  certificate_ref: string | null
+  cert_expires_at: number | null
+  cert_renewed_at: number | null
+  last_error_code: string | null
+  last_error: string | null
+  retry_at: number | null
+  created_at: number
+  updated_at: number
+}
+
+export function createCustomDomain(db: Database.Database, fields: {
+  hostname: string
+  user_id: string
+  token_id: string
+  deployment_id: string
+  did: string
+  verification_token_hash: string
+  verification_expires_at: number
+}): CustomDomainRow {
+  const id = randomUUID()
+  const now = Date.now()
+  const row: CustomDomainRow = {
+    id, hostname: fields.hostname,
+    user_id: fields.user_id, token_id: fields.token_id,
+    deployment_id: fields.deployment_id, did: fields.did,
+    verification_token_hash: fields.verification_token_hash,
+    verification_expires_at: fields.verification_expires_at,
+    verified_at: null, bind_version: 1,
+    status: 'pending', dns_status: 'pending', dns_error_code: null,
+    cert_status: 'none', certificate_ref: null, cert_expires_at: null, cert_renewed_at: null,
+    last_error_code: null, last_error: null, retry_at: null,
+    created_at: now, updated_at: now,
+  }
+  db.prepare(`INSERT INTO custom_domains
+    (id,hostname,user_id,token_id,deployment_id,did,verification_token_hash,verification_expires_at,verified_at,bind_version,status,dns_status,dns_error_code,cert_status,certificate_ref,cert_expires_at,cert_renewed_at,last_error_code,last_error,retry_at,created_at,updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .run(row.id, row.hostname, row.user_id, row.token_id, row.deployment_id, row.did,
+      row.verification_token_hash, row.verification_expires_at, row.verified_at, row.bind_version,
+      row.status, row.dns_status, row.dns_error_code, row.cert_status,
+      row.certificate_ref, row.cert_expires_at, row.cert_renewed_at,
+      row.last_error_code, row.last_error, row.retry_at, row.created_at, row.updated_at)
+  return row
+}
+
+export function getCustomDomainById(db: Database.Database, id: string): CustomDomainRow | undefined {
+  return db.prepare('SELECT * FROM custom_domains WHERE id = ?').get(id) as CustomDomainRow | undefined
+}
+
+export function getCustomDomainByHostname(db: Database.Database, hostname: string): CustomDomainRow | undefined {
+  return db.prepare('SELECT * FROM custom_domains WHERE hostname = ?').get(hostname) as CustomDomainRow | undefined
+}
+
+export function getCustomDomainForUser(db: Database.Database, id: string, userId: string): CustomDomainRow | undefined {
+  return db.prepare('SELECT * FROM custom_domains WHERE id = ? AND user_id = ?').get(id, userId) as CustomDomainRow | undefined
+}
+
+export function listCustomDomainsByUser(db: Database.Database, userId: string): CustomDomainRow[] {
+  return db.prepare('SELECT * FROM custom_domains WHERE user_id = ? ORDER BY created_at DESC').all(userId) as CustomDomainRow[]
+}
+
+export function listCustomDomainsByDeployment(db: Database.Database, deploymentId: string): CustomDomainRow[] {
+  return db.prepare('SELECT * FROM custom_domains WHERE deployment_id = ?').all(deploymentId) as CustomDomainRow[]
+}
+
+/** Live binding for routing: hostname → active binding + its deployment row. */
+export function getActiveBindingForHost(db: Database.Database, hostname: string): { binding: CustomDomainRow; deployment: DeploymentRow } | undefined {
+  const binding = db.prepare(`
+    SELECT * FROM custom_domains WHERE hostname = ? AND status = 'active'
+  `).get(hostname) as CustomDomainRow | undefined
+  if (!binding) return undefined
+  const deployment = db.prepare('SELECT * FROM deployments WHERE id = ?').get(binding.deployment_id) as DeploymentRow | undefined
+  if (!deployment) return undefined
+  return { binding, deployment }
+}
+
+export function countCustomDomainsByUser(db: Database.Database, userId: string): number {
+  const r = db.prepare(`
+    SELECT COUNT(*) AS n FROM custom_domains WHERE user_id = ? AND status != 'unbinding'
+  `).get(userId) as { n: number }
+  return r.n
+}
+
+export function updateCustomDomain(db: Database.Database, id: string, updates: Partial<Omit<CustomDomainRow, 'id' | 'hostname' | 'created_at'>>): void {
+  const allowed = new Set([
+    'verification_token_hash', 'verification_expires_at', 'verified_at', 'bind_version',
+    'status', 'dns_status', 'dns_error_code', 'cert_status', 'certificate_ref',
+    'cert_expires_at', 'cert_renewed_at', 'last_error_code', 'last_error', 'retry_at', 'updated_at',
+  ])
+  const sets: string[] = []
+  const values: unknown[] = []
+  for (const [k, v] of Object.entries(updates)) {
+    if (!allowed.has(k)) throw new Error(`Unknown custom_domains column: ${k}`)
+    sets.push(`${k} = ?`)
+    values.push(v)
+  }
+  if (!sets.includes('updated_at')) { sets.push('updated_at = ?'); values.push(Date.now()) }
+  values.push(id)
+  db.prepare(`UPDATE custom_domains SET ${sets.join(', ')} WHERE id = ?`).run(...values)
+}
+
+export function bumpBindVersion(db: Database.Database, id: string): number {
+  const row = db.prepare('UPDATE custom_domains SET bind_version = bind_version + 1, updated_at = ? WHERE id = ? RETURNING bind_version')
+    .get(Date.now(), id) as { bind_version: number } | undefined
+  return row?.bind_version ?? 0
+}
+
+export function deleteCustomDomainRow(db: Database.Database, id: string): void {
+  db.prepare('DELETE FROM custom_domains WHERE id = ?').run(id)
+}
+
+// ── Certificate task queue ──────────────────────────────────────────────────
+//
+// Persisted async jobs (issue / renew / cleanup) so a restart can resume
+// pending work. One open (queued|running) task per (domain, kind) is enforced
+// by a partial unique index in schema.sql.
+
+export interface CertTaskRow {
+  id: string
+  domain_id: string
+  hostname: string
+  kind: string             // issue | renew | cleanup
+  bind_version: number
+  status: string           // queued | running | done | failed | rejected
+  attempts: number
+  next_retry_at: number | null
+  last_error: string | null
+  created_at: number
+  updated_at: number
+}
+
+export function createCertTask(db: Database.Database, fields: {
+  domain_id: string
+  hostname: string
+  kind: string
+  bind_version: number
+}): CertTaskRow | undefined {
+  const id = randomUUID()
+  const now = Date.now()
+  // The partial unique index makes a concurrent duplicate an exception; that
+  // specific case means "already queued" → undefined. Any OTHER failure (disk
+  // full, locked DB) must propagate — swallowing it would report success with
+  // nothing in the queue.
+  try {
+    db.prepare(`INSERT INTO cert_tasks (id,domain_id,hostname,kind,bind_version,status,attempts,next_retry_at,last_error,created_at,updated_at)
+      VALUES (?,?,?,?,?,'queued',0,NULL,NULL,?,?)`)
+      .run(id, fields.domain_id, fields.hostname, fields.kind, fields.bind_version, now, now)
+  } catch (err) {
+    const code = (err as { code?: string } | null)?.code
+    if (typeof code === 'string' && code.startsWith('SQLITE_CONSTRAINT')) return undefined
+    throw err
+  }
+  return {
+    id, domain_id: fields.domain_id, hostname: fields.hostname,
+    kind: fields.kind, bind_version: fields.bind_version,
+    status: 'queued', attempts: 0, next_retry_at: null, last_error: null,
+    created_at: now, updated_at: now,
+  }
+}
+
+export function getCertTaskById(db: Database.Database, id: string): CertTaskRow | undefined {
+  return db.prepare('SELECT * FROM cert_tasks WHERE id = ?').get(id) as CertTaskRow | undefined
+}
+
+/** Next due task: queued, retry time passed (or never set), FIFO. */
+export function nextDueCertTask(db: Database.Database, now: number): CertTaskRow | undefined {
+  return db.prepare(`
+    SELECT * FROM cert_tasks WHERE status = 'queued' AND (next_retry_at IS NULL OR next_retry_at <= ?)
+    ORDER BY created_at ASC LIMIT 1
+  `).get(now) as CertTaskRow | undefined
+}
+
+/** Tasks stuck in 'running' — the worker crashed mid-flight. Restart recovery requeues them. */
+export function listRunningCertTasks(db: Database.Database): CertTaskRow[] {
+  return db.prepare("SELECT * FROM cert_tasks WHERE status = 'running'").all() as CertTaskRow[]
+}
+
+export function updateCertTask(db: Database.Database, id: string, updates: Partial<Omit<CertTaskRow, 'id' | 'created_at'>>): void {
+  const allowed = ['domain_id', 'hostname', 'kind', 'bind_version', 'status', 'attempts', 'next_retry_at', 'last_error', 'updated_at']
+  const sets: string[] = []
+  const values: unknown[] = []
+  for (const [k, v] of Object.entries(updates)) {
+    if (!allowed.includes(k)) throw new Error(`Unknown cert_tasks column: ${k}`)
+    sets.push(`${k} = ?`)
+    values.push(v)
+  }
+  if (!sets.includes('updated_at')) { sets.push('updated_at = ?'); values.push(Date.now()) }
+  values.push(id)
+  db.prepare(`UPDATE cert_tasks SET ${sets.join(', ')} WHERE id = ?`).run(...values)
+}
+
+export function listCertTasksForDomain(db: Database.Database, domainId: string): CertTaskRow[] {
+  return db.prepare('SELECT * FROM cert_tasks WHERE domain_id = ? ORDER BY created_at DESC').all(domainId) as CertTaskRow[]
+}
+
+export function hasOpenCertTask(db: Database.Database, domainId: string, kind?: string): boolean {
+  const r = kind
+    ? db.prepare("SELECT COUNT(*) AS n FROM cert_tasks WHERE domain_id = ? AND kind = ? AND status IN ('queued','running')").get(domainId, kind) as { n: number }
+    : db.prepare("SELECT COUNT(*) AS n FROM cert_tasks WHERE domain_id = ? AND status IN ('queued','running')").get(domainId) as { n: number }
+  return r.n > 0
+}
+
+/** Bindings due for renewal: cert live, expiring inside the window (or already past it). */
+export function listDomainsDueForRenewal(db: Database.Database, deadline: number): CustomDomainRow[] {
+  return db.prepare(`
+    SELECT * FROM custom_domains
+    WHERE status = 'active' AND cert_expires_at IS NOT NULL AND cert_expires_at <= ?
+  `).all(deadline) as CustomDomainRow[]
 }
 
 // ── Audit log ────────────────────────────────────────────────────────────────
