@@ -33,7 +33,7 @@
 | 发布单元 | **Deployment** —— 一次发布 = 一个独立随机 ID + 一条独立链接 |
 | 单文件 | 落为该 deployment 的 `index.html`,链接根直达 |
 | 多文件/zip | 整包解到 deployment 根目录,入口 `index.html`,绝对/相对路径都正常 |
-| URL | `https://<did>-<space_id>.pagefire.hkting.com/`,**全随机不透明,不含 token** |
+| URL | `https://<did>-<space_id>.pagefire.hkting.com/`,**不透明、不含 token**;默认随机(注册首 Key 的 space_id 为用户名派生 vanity,见 §4 补遗) |
 | 防泄漏 | token 密钥永不进 URL;域名用 space_id 映射,可轮换;域名零语义、抗枚举 |
 | 生命周期 | 临时发布默认过期(默认 7 天),可 `pin` 转永久,可 `delete` 立即删 |
 | 访问控制 | 默认公开,支持可选访问口令 |
@@ -99,9 +99,9 @@ https://<did>-<space_id>.pagefire.hkting.com/
 
 **为什么不直接把 token 标识放域名(防泄漏)**:
 - token 密钥 `pf_xxx` 仅用于鉴权,**绝不进 URL**。
-- 域名里的 `space_id` 是与 token **多对一映射的随机不透明串**,本身不能反推 token、不能用于鉴权;即使被人看到也只是个无意义 ID。
+- 域名里的 `space_id` 是与 token **多对一映射的不透明串**(默认随机;注册首 Key 为用户名派生 vanity、用户也可自定义,见 §13),本身不能反推 token、不能用于鉴权。
 - 一旦某 space_id 被滥用/泄漏关联,可**轮换**成新 space_id(旧链接失效),token 不变。
-- `space_id` 与 `did` 都是高熵随机,域名**零语义、抗枚举**,看不出"谁发的、发了多少"。
+- `did` 高熵随机;`space_id` 默认亦然,但**注册首 Key 为用户名派生 vanity**——分享链接可据此看出发布者身份(介意者改 space_id,见 §13)。除此之外域名零语义、抗枚举。
 
 - **单文件**:`k3p9xa-v8x2qd.pagefire.hkting.com/` → 内容即 `index.html`。
 - **多文件/zip**:整包解到该 deployment 根:
@@ -137,7 +137,7 @@ deployment:        k3p9xa-v8x2qd.pagefire.hkting.com   (did-space_id)
 
 - 通配证书只覆盖一层标签,所以 space_id 主页与 deployment **都压在这一层**(`xxx.pagefire.hkting.com`),不用四级。
 - `-` 作 "did - space_id" 分隔符。did 3–32 位、仅 `[a-z0-9]`(**不含连字符**);space_id 4–20 位 `[a-z0-9-]`(不以 `-` 起止、不含 `--`)。正因 did 无连字符、space_id 无 `--`,按**第一个** `-` 切分即无歧义。默认 did 6 位随机,高熵抗枚举。历史 `did--space_id` 格式路由仍兼容(旧链接不失效)。
-- **不含 token**;除注册首 Key 的 vanity space_id(用户名派生,见下一条)外均为不透明随机串;space_id 可轮换。
+- **均不含 token**(这是安全本质);space_id 默认随机,用户可自定义(控制台建 Key / `set_space_id`;注册首 Key 默认用户名派生 vanity,见下一条),可轮换。
 - **注册的默认 space_id = 用户名**(2026-12 起):注册账号的首个 Key 取净化后的用户名(如 `brady_liu` → `brady-liu`)作 space_id,URL 更可读。过短、保留字、净化后不合规或**已被其它 Key 占用**时回退随机 8 位;CLI 发的 token 与后台后续新建 Key 仍为随机。**代价**:分享出去的链接会暴露登录用户名(高熵抗枚举的场景探测本就无效——`<name>.<baseDomain>` 恒 404,暴露只发生在链接被主动分享时);介意者可在控制台改 space_id(注意会变更所有已有 URL)。
 - 后续若要"真四级" `<id>.abc.pagefire...`,需再签一张 `*.abc.pagefire.hkting.com` 通配证书(DNS-01 同样可自动),接口不变。
 

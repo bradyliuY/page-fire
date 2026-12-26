@@ -71,6 +71,17 @@ if (certExecutorRaw && certExecutorRaw !== 'dry-run' && certExecutorRaw !== 'acm
   throw new Error(`PAGEFIRE_CERT_EXECUTOR 必须是 "dry-run" 或 "acme"，当前为 "${certExecutorRaw}"`)
 }
 
+// Boolean opt-outs are recognized case-insensitively across the common
+// conventions; anything else fails at boot — a silent no-op here would keep
+// serving decrypted tokens on an instance the operator believes disabled.
+function envFlag(name: string, defaultOn: boolean): boolean {
+  const v = envStr(name).toLowerCase()
+  if (!v) return defaultOn
+  if (['true', '1', 'yes', 'on'].includes(v)) return true
+  if (['false', '0', 'no', 'off'].includes(v)) return false
+  throw new Error(`${name} 只接受 true/false（或 1/0、yes/no、on/off），当前为 "${v}"`)
+}
+
 export const config: Config = {
   db: process.env.PAGEFIRE_DB ?? './dev-data/pagefire.db',
   sites: process.env.PAGEFIRE_SITES ?? './dev-data/sites',
@@ -96,8 +107,6 @@ export const config: Config = {
   nginxReloadCmd: envStr('PAGEFIRE_NGINX_RELOAD_CMD') || undefined,
   certRenewDays: parseInt(envStr('PAGEFIRE_CERT_RENEW_DAYS') || '30'),
   // On by default: the session holder can already exercise a token via the
-  // playground, so the download adds convenience, not privilege. Opt-out
-  // accepts case variants (FALSE/False) — a silent no-op here would keep
-  // serving decrypted tokens on an instance the operator believes disabled.
-  mcpConfigDownload: envStr('PAGEFIRE_MCP_CONFIG_DOWNLOAD').toLowerCase() !== 'false',
+  // playground, so the download adds convenience, not privilege.
+  mcpConfigDownload: envFlag('PAGEFIRE_MCP_CONFIG_DOWNLOAD', true),
 }

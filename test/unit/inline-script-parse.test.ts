@@ -21,6 +21,11 @@ const PAGES: [string, () => string][] = [
   ['home.en', () => renderHome('guard.invalid', true, 'en')],
   ['dashboard.zh', () => renderDashboard('guard.invalid', 'zh')],
   ['dashboard.en', () => renderDashboard('guard.invalid', 'en')],
+  // The mcpDownload=false branch changes both the modal markup and the
+  // emitted script (MCP_DL const) — parse it too, or a future template
+  // break could ship green on default renders and break disabled instances.
+  ['dashboard.zh.no-mcp-download', () => renderDashboard('guard.invalid', 'zh', false)],
+  ['dashboard.en.no-mcp-download', () => renderDashboard('guard.invalid', 'en', false)],
   ['login', () => renderLoginPage()],
   ['playground.zh', () => renderPlayground('guard.invalid', 'zh')],
   ['playground.en', () => renderPlayground('guard.invalid', 'en')],

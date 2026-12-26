@@ -54,7 +54,7 @@ cd packages/mcp-client && pnpm install && pnpm test   # 该包有独立依赖与
 ## 架构约束(改动前必读)
 
 1. **纯静态，服务器侧绝不执行用户代码**（无 PHP/SSR）。用户 JS 只在访客浏览器跑。
-2. **token 密钥 (`pf_xxx`) 永不进 URL、永不入库明文**。域名只用不透明随机 `space_id`；DB 只存 SHA-256 hash。
+2. **token 密钥 (`pf_xxx`) 永不进 URL、永不入库明文**。域名只用不透明 `space_id`（默认随机；注册账号首个 Key 为用户名派生的 vanity，可随时更换）；DB 只存 SHA-256 hash。
 3. **单进程三角色**: 同一 Node 进程并起 MCP 写入面 (4100) + HTTP 静态面 (4000)；CLI 是另起的一次性进程。共享 better-sqlite3 (WAL)。
 4. **MCP 用 Streamable HTTP transport**（服务器在远端，不能用 stdio）。
 5. **上传写盘原子化**: 写 `sites/<token_id>/.tmp/` → 校验路径穿越/Zip Slip/zip bomb → rename。
