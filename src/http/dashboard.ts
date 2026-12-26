@@ -852,6 +852,8 @@ function showDomainRecords(d) {
   $('d-steps-live').innerHTML = domainStepsHtml(b)
   $('domain-step-form').style.display = 'none'
   $('domain-step-records').style.display = ''
+  // Called from the list row too, where the dialog is closed — always show.
+  $('ov-domain').classList.add('show')
 }
 
 // Re-open the setup dialog for a pending binding straight from the list row.
