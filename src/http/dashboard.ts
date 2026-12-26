@@ -130,6 +130,11 @@ h1{font-size:23px;font-weight:680;letter-spacing:-.5px}
 .site-item.on,.site-item:hover{background:rgba(249,115,22,.1)}
 .site-item .sid{color:var(--dim);font-family:'SF Mono',ui-monospace,monospace;font-size:11.5px;flex-shrink:0}
 .site-empty{padding:9px 12px;font-size:12.5px;color:var(--dim)}
+.steps{margin:12px 0;padding:12px 14px;background:var(--fire-dim);border:1px solid rgba(249,115,22,.25);border-radius:10px}
+.step{font-size:12.5px;color:var(--muted);line-height:1.75}
+.step+.step{margin-top:6px}
+.step b{color:var(--fire2);margin-right:6px;font-weight:650}
+.phint{font-size:11.5px;color:var(--dim);margin-top:4px;line-height:1.6}
 .dlink{color:inherit;text-decoration:none}
 .dlink:hover{color:var(--fire2);text-decoration:underline}
 .dlink .lk{font-size:10px;opacity:.55;margin-left:2px}
@@ -364,8 +369,13 @@ input:focus{border-color:rgba(249,115,22,.5);box-shadow:0 0 0 3px var(--fire-dim
       <h2>${D.modal.domainRecordsTitle}</h2>
       <div class="mdesc" id="d-records-sub"></div>
       <div class="records">
-        <div class="rrow"><span class="rtype">CNAME</span><span class="rname" id="d-cname-name"></span><span class="rval" id="d-cname-value"></span><button class="copy" id="d-copy-cname">${D.modal.btnCopy}</button></div>
-        <div class="rrow"><span class="rtype">TXT</span><span class="rname" id="d-txt-name"></span><span class="rval" id="d-txt-value"></span><button class="copy" id="d-copy-txt">${D.modal.btnCopy}</button></div>
+        <div class="rrow"><span class="rtype">CNAME</span><span class="rname" id="d-cname-name"></span><span class="rval" id="d-cname-value"></span><button class="copy" id="d-copy-cname" onclick="copyDomainRecord('d-cname-value')">${D.modal.btnCopy}</button></div>
+        <div class="rrow"><span class="rtype">TXT</span><span class="rname" id="d-txt-name"></span><span class="rval" id="d-txt-value"></span><button class="copy" id="d-copy-txt" onclick="copyDomainRecord('d-txt-value')">${D.modal.btnCopy}</button></div>
+      </div>
+      <div class="steps">
+        <div class="step"><b>1</b>${D.modal.domainStep1}</div>
+        <div class="step"><b>2</b>${D.modal.domainStep2}</div>
+        <div class="step"><b>3</b>${D.modal.domainStep3}</div>
       </div>
       <div class="warn-once">${D.modal.domainVerifyOnce}</div>
       <div class="dnote">${D.modal.domainRecordsNote}</div>
@@ -576,6 +586,8 @@ function renderDomains() {
       ? domainBadge((DOM.siteStateMap && DOM.siteStateMap[b.site_state]) || b.site_state, 'warn') : ''
     const err = domainErrText(b)
     const errLine = err ? '<div style="font-size:11.5px;color:var(--red);margin-top:3px">' + esc(err) + '</div>' : ''
+    // Pending = ownership not proven yet — spell out exactly what is left.
+    const pendingLine = b.status === 'pending' && !err ? '<div class="phint">' + esc(DOM.pendingHint) + '</div>' : ''
     const expiry = b.cert_expires_at ? fmtDate(b.cert_expires_at) : DOM.certNever
     // Custom domain is clickable only once its cert is actually serving (443);
     // the platform source URL is always up, so it stays always clickable.
@@ -593,7 +605,7 @@ function renderDomains() {
     return '<div class="drow">' +
       '<div class="dmain">' +
         '<div class="dtitle" style="font-family:\\'SF Mono\\',ui-monospace,monospace">' + hostHtml + ' ' + siteBadge + '</div>' +
-        siteHtml + errLine +
+        siteHtml + errLine + pendingLine +
       '</div>' +
       '<div class="dmeta">' +
         '<div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;max-width:300px">' +
@@ -840,6 +852,9 @@ function saveMcpJson(blob) {
 }
 function closeReveal() { closeModal('ov-reveal'); loadKeys() }
 function copyTok() { copyText($('r-token').textContent, () => toast(_t.copied), () => toast(_t.copyFail)) }
+
+// DNS-record copy buttons in the bind dialog (CNAME / TXT values).
+function copyDomainRecord(elId) { copyText($(elId).textContent, () => toast(_t.copied), () => toast(_t.copyFail)) }
 
 let spaceEditId = null
 function openSpaceEdit(btn) {
