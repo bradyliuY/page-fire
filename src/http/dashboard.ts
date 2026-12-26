@@ -148,6 +148,9 @@ h1{font-size:23px;font-weight:680;letter-spacing:-.5px}
 .st-err{color:var(--red);font-weight:650;flex-shrink:0}
 .st-wait{color:var(--dim);flex-shrink:0}
 .st-msg{color:var(--red);font-size:11.5px}
+.strow{display:flex;align-items:center;gap:7px}
+.spin{display:inline-block;width:12px;height:12px;border:2px solid var(--bdr2);border-top-color:var(--fire2);border-radius:50%;animation:rot .8s linear infinite;flex-shrink:0}
+@keyframes rot{to{transform:rotate(360deg)}}
 .btn-mini{margin-top:8px;background:var(--fire-dim);border:1px solid rgba(249,115,22,.3);color:var(--fire2);border-radius:8px;padding:6px 14px;font-size:12.5px;cursor:pointer;transition:.15s;font-family:inherit}
 .btn-mini:hover{background:rgba(249,115,22,.2)}
 .btn-mini:disabled{opacity:.6;cursor:default}
@@ -586,6 +589,24 @@ function domainErrText(b) {
   return (DOM.errMap && DOM.errMap[code]) || code
 }
 
+// Every lifecycle state gets an explicit "what happens next" line — the user
+// should never have to guess whether action is required.
+function domainStatusLine(b) {
+  const L = DOM
+  if (b.status === 'unbinding') return L.stUnbinding
+  if (b.site_state === 'deleted') return L.stSiteDeleted
+  if (b.site_state === 'key_disabled') return L.stKeyDisabled
+  if (b.site_state === 'expired') return L.stSiteExpired
+  if (b.status === 'pending') return '' // the step checklist covers this state
+  if (b.cert_status === 'queued') return L.stQueued
+  if (b.cert_status === 'issuing') return L.stIssuing
+  if (b.cert_status === 'renewing') return L.stRenewing
+  if (b.cert_status === 'expired') return L.stCertExpired
+  if (b.cert_status === 'failed') return L.stCertFailed
+  if (b.cert_status === 'deployed') return L.stDeployed
+  return ''
+}
+
 function renderDomains() {
   const el = $('domain-list')
   const btn = $('domain-add-btn')
@@ -604,6 +625,10 @@ function renderDomains() {
       ? domainBadge((DOM.siteStateMap && DOM.siteStateMap[b.site_state]) || b.site_state, 'warn') : ''
     const err = domainErrText(b)
     const errLine = err ? '<div style="font-size:11.5px;color:var(--red);margin-top:3px">' + esc(err) + '</div>' : ''
+    const statusLine = domainStatusLine(b)
+    // In-flight states get an animated spinner — visible progress, not dead text.
+    const spinning = b.cert_status === 'queued' || b.cert_status === 'issuing' || b.cert_status === 'renewing'
+    const statusHtml = statusLine ? '<div class="phint strow">' + (spinning ? '<span class="spin"></span>' : '') + esc(statusLine) + '</div>' : ''
     // Pending = ownership not proven yet. Show the exact records to add —
     // inline, always visible, copyable — so the user never has to hunt for
     // "what do I add".
@@ -613,8 +638,12 @@ function renderDomains() {
       // Step-by-step checklist: each record shows its live detection state so
       // the user always knows what is done, what failed, and what is left.
       const mark = st => st === 'ok' ? '<span class="st-ok">✓</span>' : st === 'error' ? '<span class="st-err">✗</span>' : '<span class="st-wait">○</span>'
-      const stepErr = (st, code) => st === 'error' && code
-        ? '<span class="st-msg">' + esc((DOM.errMap && DOM.errMap[code]) || code) + '</span>' : ''
+      const stepErr = (st, code) => {
+        if (st !== 'error' || !code) return ''
+        // Expired values get an action, not just a dead end.
+        if (code === 'VERIFICATION_EXPIRED') return '<span class="st-msg">' + esc(DOM.stepTxtExpired) + '</span>'
+        return '<span class="st-msg">' + esc((DOM.errMap && DOM.errMap[code]) || code) + '</span>'
+      }
       const st1 = b.dns_status, st2 = b.txt_status || 'pending'
       pendingLine =
         '<div class="phint">' + esc(DOM.pendingHint) + '</div>' +
@@ -640,13 +669,13 @@ function renderDomains() {
       : '<span class="durl">' + esc(b.title || b.did) + '</span>'
     const actions =
       '<button class="icon-btn" title="' + esc(DOM.titleCheck) + '" data-id="' + esc(b.id) + '" onclick="checkDomain(this)">⟳</button>' +
-      (b.cert_status === 'failed' ? '<button class="icon-btn" title="' + esc(DOM.titleRetry) + '" data-id="' + esc(b.id) + '" onclick="retryDomain(this)">⚡</button>' : '') +
+      (b.cert_status === 'failed' ? '<button class="btn-mini" data-id="' + esc(b.id) + '" onclick="retryDomain(this)">' + esc(DOM.btnRetry) + '</button>' : '') +
       (b.status === 'pending' ? '<button class="icon-btn" title="' + esc(DOM.titleRotate) + '" data-id="' + esc(b.id) + '" data-host="' + esc(b.hostname) + '" onclick="rotateDomain(this)">🔑</button>' : '') +
       (b.status !== 'unbinding' ? '<button class="icon-btn danger" title="' + esc(DOM.titleUnbind) + '" data-id="' + esc(b.id) + '" data-name="' + esc(b.hostname) + '" onclick="unbindDomain(this)">✕</button>' : '')
     return '<div class="drow">' +
       '<div class="dmain">' +
         '<div class="dtitle" style="font-family:\\'SF Mono\\',ui-monospace,monospace">' + hostHtml + ' ' + siteBadge + '</div>' +
-        siteHtml + errLine + pendingLine +
+        siteHtml + errLine + statusHtml + pendingLine +
       '</div>' +
       '<div class="dmeta">' +
         '<div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;max-width:300px">' +
@@ -786,13 +815,14 @@ async function checkDomain(btn) {
 
 async function retryDomain(btn) {
   const id = btn.dataset.id
-  btn.textContent = '⏳'; btn.disabled = true
+  const idle = btn.classList.contains('btn-mini') ? DOM.btnRetry : '⚡'
+  btn.textContent = DOM.retrying; btn.disabled = true
   try {
     const r = await api('/api/domains/' + encodeURIComponent(id) + '/retry', { method:'POST' })
     const d = await r.json()
     if (r.ok) { toast(_t.domainRetried); loadDomains() }
-    else { toast(d.error || _t.opFail); btn.textContent = '⚡'; btn.disabled = false }
-  } catch { toast(_t.networkError); btn.textContent = '⚡'; btn.disabled = false }
+    else { toast(d.error || _t.opFail, true); btn.textContent = idle; btn.disabled = false }
+  } catch { toast(_t.networkError, true); btn.textContent = idle; btn.disabled = false }
 }
 
 async function rotateDomain(btn) {
@@ -915,6 +945,8 @@ function copyDataAttr(btn) { copyText(btn.dataset.copy, () => toast(_t.copied), 
 
 // Auto-refresh while anything is in flight (pending verification / cert being
 // issued) so states move on their own — the user never wonders "what now".
+// Issuance is short-lived, so queued/issuing polls faster (8s) than the
+// 20s DNS-wait cadence.
 let watchTimer = null
 let watchRounds = 0
 function needsWatch(ds) {
@@ -922,12 +954,13 @@ function needsWatch(ds) {
 }
 function watchDomains() {
   if (!needsWatch(state.domains)) { watchRounds = 0; return }
-  if (watchTimer || watchRounds >= 60) return // stop after ~20 min of no change
+  if (watchTimer || watchRounds >= 90) return // stop after ~15-25 min of no change
+  const fast = state.domains.some(b => b.cert_status === 'queued' || b.cert_status === 'issuing')
   watchTimer = setTimeout(() => {
     watchTimer = null
     watchRounds++
     loadDomains()
-  }, 20000)
+  }, fast ? 8000 : 20000)
 }
 
 let spaceEditId = null
