@@ -829,8 +829,11 @@ function siteKey(e) {
 }
 
 function showDomainRecords(d) {
-  const cnameFull = d.cname_record || d.hostname
-  const txtFull = d.txt_record || ('_pagefire-verification.' + d.hostname)
+  // Field shapes differ by entry path: the create-binding API nests records
+  // under d.dns, while rotate/openDomainSetup pass them flat — normalize.
+  const dns = d.dns || d
+  const cnameFull = dns.cname_record || d.hostname
+  const txtFull = dns.txt_record || ('_pagefire-verification.' + d.hostname)
   // Zone-relative host: what Aliyun/Tencent consoles ask for in the "主机记录"
   // box (the FQDN minus the registrable suffix). Edge cases (multi-label
   // public suffixes) are covered by also showing the full record name.
@@ -838,10 +841,10 @@ function showDomainRecords(d) {
   $('d-records-sub').textContent = d.hostname
   $('d-cname-host').textContent = rel(cnameFull)
   $('d-cname-full').textContent = cnameFull
-  $('d-cname-value').textContent = d.cname_target || state.domainMeta.cname_target
+  $('d-cname-value').textContent = dns.cname_value || dns.cname_target || state.domainMeta.cname_target
   $('d-txt-host').textContent = rel(txtFull)
   $('d-txt-full').textContent = txtFull
-  $('d-txt-value').textContent = d.txt_value
+  $('d-txt-value').textContent = dns.txt_value
   const checkBtn = $('d-check-btn')
   checkBtn.dataset.id = d.id || ''
   checkBtn.disabled = !d.id
