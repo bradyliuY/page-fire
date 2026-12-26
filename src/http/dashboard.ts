@@ -400,6 +400,7 @@ input:focus{border-color:rgba(249,115,22,.5);box-shadow:0 0 0 3px var(--fire-dim
     <div id="domain-step-records" style="display:none">
       <h2>${D.modal.domainRecordsTitle}</h2>
       <div class="mdesc" id="d-records-sub"></div>
+      <div class="steps-live" id="d-steps-live"></div>
       <div class="records">
         <div class="rrow col">
           <span class="rtype">CNAME</span>
@@ -423,6 +424,7 @@ input:focus{border-color:rgba(249,115,22,.5);box-shadow:0 0 0 3px var(--fire-dim
         <div class="step"><b>2</b>${D.modal.domainStep2}</div>
         <div class="step"><b>3</b>${D.modal.domainStep3}</div>
       </div>
+      <button class="btn-mini" id="d-check-btn" data-id="" onclick="checkDomain(this)" style="margin:4px 0 10px">${D.modal.btnCheckNow}</button>
       <div class="warn-once">${D.modal.domainVerifyOnce}</div>
       <div class="dnote">${D.modal.domainRecordsNote}</div>
       <button class="btn-primary" onclick="finishDomainAdd()">${D.modal.btnDone}</button>
@@ -595,6 +597,13 @@ async function loadDomains() {
   state.domains = data.domains || []
   state.domainMeta = { enabled: data.enabled, cname_target: data.cname_target, quota: data.quota || null }
   renderDomains()
+  // Live-refresh the setup dialog's step checklist while it's open.
+  const checkBtn = $('d-check-btn')
+  if (checkBtn && checkBtn.dataset.id && $('ov-domain') && $('ov-domain').classList.contains('show')) {
+    const b = state.domains.find(x => x.id === checkBtn.dataset.id)
+    const el = $('d-steps-live')
+    if (el) el.innerHTML = domainStepsHtml(b)
+  }
   watchDomains()
 }
 
@@ -659,12 +668,7 @@ function renderDomains() {
     // inline, always visible, copyable — so the user never has to hunt for
     // "what do I add".
     let pendingLine = ''
-    if (b.status === 'pending' && b.dns_records) {
-      const r = b.dns_records
-      // Zone-relative host: what Aliyun/Tencent consoles ask for in the
-      // "主机记录" box (FQDN minus the registrable suffix).
-      const rel = f => { const p = f.split('.'); return p.length > 2 ? p.slice(0, -2).join('.') : f }
-      const cHost = rel(r.cname_record), tHost = rel(r.txt_record)
+    if (b.status === 'pending') {
       // Verification values live 48h — show the countdown before it bites.
       let expiryNote = ''
       if (b.verification_expires_at) {
@@ -678,45 +682,18 @@ function renderDomains() {
           expiryNote = '<div class="phint"' + (urgent ? ' style="color:var(--red)"' : '') + '>' + esc(DOM.verifyExpires).replace('{t}', t) + '</div>'
         }
       }
-      // Step-by-step checklist: each record shows its live detection state so
-      // the user always knows what is done, what failed, and what is left.
-      const mark = st => st === 'ok' ? '<span class="st-ok">✓</span>' : st === 'error' ? '<span class="st-err">✗</span>' : '<span class="st-wait">○</span>'
-      const stepErr = (st, code) => {
-        if (st !== 'error' || !code) return ''
-        // Expired values get an action, not just a dead end.
-        if (code === 'VERIFICATION_EXPIRED') return '<span class="st-msg">' + esc(DOM.stepTxtExpired) + '</span>'
-        // "Not found" right after adding usually means DNS caching, not a
-        // mistake — say so, or users will re-do the record over and over.
-        if (code === 'TXT_NOT_FOUND' || code === 'DNS_CNAME_MISSING') return '<span class="st-msg">' + esc(DOM.stepPropagating) + '</span>'
-        return '<span class="st-msg">' + esc((DOM.errMap && DOM.errMap[code]) || code) + '</span>'
-      }
-      const st1 = b.dns_status, st2 = b.txt_status || 'pending'
-      let lastCheckLine = ''
+      let lastMini = ''
       if (b.last_check_at) {
         const ago = Math.max(0, Math.round((Date.now() - new Date(b.last_check_at).getTime()) / 60_000))
-        lastCheckLine = '<div class="stline lastcheck"><span class="st-wait">·</span><span>' + esc(DOM.lastCheck.replace('{t}', ago >= 1 ? ago + ' 分钟前' : '刚刚')) + '</span></div>'
+        lastMini = ' · ' + esc(DOM.lastCheck.replace('{t}', ago >= 1 ? ago + ' 分钟前' : '刚刚'))
       }
+      // Compact row: one-line state + the setup dialog as the single entry —
+      // the full per-field records and step checklist live in the dialog
+      // (one binding at a time, full width, prominent copy buttons).
       pendingLine =
         expiryNote +
-        '<div class="phint">' + esc(DOM.pendingHint) + '</div>' +
-        '<div class="dset">' +
-          '<div class="dset-row"><span class="rt">CNAME</span>' +
-            '<span class="rl"><span class="rlh">' + esc(DOM.labelHostRecord) + '<button class="icon-btn" data-copy="' + esc(cHost) + '" onclick="copyDataAttr(this)" title="' + esc(DOM.titleCopyRecord) + '">⧉</button></span><code>' + esc(cHost) + '</code></span>' +
-            '<span class="rl"><span class="rlh">' + esc(DOM.labelRecordValue) + '<button class="icon-btn" data-copy="' + esc(r.cname_value) + '" onclick="copyDataAttr(this)" title="' + esc(DOM.titleCopyRecord) + '">⧉</button></span><code>' + esc(r.cname_value) + '</code></span>' +
-          '</div>' +
-          '<div class="dset-row"><span class="rt">TXT</span>' +
-            '<span class="rl"><span class="rlh">' + esc(DOM.labelHostRecord) + '<button class="icon-btn" data-copy="' + esc(tHost) + '" onclick="copyDataAttr(this)" title="' + esc(DOM.titleCopyRecord) + '">⧉</button></span><code>' + esc(tHost) + '</code></span>' +
-            '<span class="rl"><span class="rlh">' + esc(DOM.labelRecordValue) + '<button class="icon-btn" data-copy="' + esc(r.txt_value) + '" onclick="copyDataAttr(this)" title="' + esc(DOM.titleCopyRecord) + '">⧉</button></span><code class="mono-wrap">' + esc(r.txt_value) + '</code></span>' +
-          '</div>' +
-          '<div class="dset-note">' + esc(DOM.labelFullRecord) + ' — CNAME: ' + esc(r.cname_record) + ' / TXT: ' + esc(r.txt_record) + '</div>' +
-        '</div>' +
-        '<div class="steps-live">' +
-          '<div class="stline">' + mark(st1) + '<span>' + (st1 === 'ok' ? esc(DOM.stepCnameOk) : esc(DOM.stepCnameWait) + stepErr(st1, b.dns_error_code)) + '</span></div>' +
-          '<div class="stline">' + mark(st2) + '<span>' + (st2 === 'ok' ? esc(DOM.stepTxtOk) : esc(DOM.stepTxtWait) + stepErr(st2, b.txt_error_code)) + '</span></div>' +
-          '<div class="stline"><span class="st-wait">○</span><span>' + esc(DOM.stepAuto) + '</span></div>' +
-          lastCheckLine +
-        '</div>' +
-        '<button class="btn-mini" data-id="' + esc(b.id) + '" onclick="checkDomain(this)">' + esc(DOM.btnCheckNow) + '</button>'
+        '<div class="phint">' + esc(DOM.pendingHint) + lastMini + '</div>' +
+        '<button class="btn-mini" onclick="openDomainSetup(\'' + esc(b.id) + '\')">' + esc(DOM.viewDnsSetup) + '</button>'
     }
     const expiry = b.cert_expires_at ? fmtDate(b.cert_expires_at) : DOM.certNever
     // Custom domain is clickable only once its cert is actually serving (443);
@@ -749,6 +726,36 @@ function renderDomains() {
     '</div>'
   }).join('')
   el.innerHTML = '<div class="group">' + rows + '</div>'
+}
+
+// Step checklist HTML for one pending binding — rendered inside the setup
+// dialog (and refreshed there by loadDomains while the dialog is open).
+function domainStepsHtml(b) {
+  if (!b || b.status !== 'pending' || !b.dns_records) return ''
+  // Step-by-step checklist: each record shows its live detection state so
+  // the user always knows what is done, what failed, and what is left.
+  const mark = st => st === 'ok' ? '<span class="st-ok">✓</span>' : st === 'error' ? '<span class="st-err">✗</span>' : '<span class="st-wait">○</span>'
+  const stepErr = (st, code) => {
+    if (st !== 'error' || !code) return ''
+    // Expired values get an action, not just a dead end.
+    if (code === 'VERIFICATION_EXPIRED') return '<span class="st-msg">' + esc(DOM.stepTxtExpired) + '</span>'
+    // "Not found" right after adding usually means DNS caching, not a
+    // mistake — say so, or users will re-do the record over and over.
+    if (code === 'TXT_NOT_FOUND' || code === 'DNS_CNAME_MISSING') return '<span class="st-msg">' + esc(DOM.stepPropagating) + '</span>'
+    return '<span class="st-msg">' + esc((DOM.errMap && DOM.errMap[code]) || code) + '</span>'
+  }
+  const st1 = b.dns_status, st2 = b.txt_status || 'pending'
+  let lastCheckLine = ''
+  if (b.last_check_at) {
+    const ago = Math.max(0, Math.round((Date.now() - new Date(b.last_check_at).getTime()) / 60_000))
+    lastCheckLine = '<div class="stline lastcheck"><span class="st-wait">·</span><span>' + esc(DOM.lastCheck.replace('{t}', ago >= 1 ? ago + ' 分钟前' : '刚刚')) + '</span></div>'
+  }
+  return '<div class="steps-live">' +
+    '<div class="stline">' + mark(st1) + '<span>' + (st1 === 'ok' ? esc(DOM.stepCnameOk) : esc(DOM.stepCnameWait) + stepErr(st1, b.dns_error_code)) + '</span></div>' +
+    '<div class="stline">' + mark(st2) + '<span>' + (st2 === 'ok' ? esc(DOM.stepTxtOk) : esc(DOM.stepTxtWait) + stepErr(st2, b.txt_error_code)) + '</span></div>' +
+    '<div class="stline"><span class="st-wait">○</span><span>' + esc(DOM.stepAuto) + '</span></div>' +
+    lastCheckLine +
+  '</div>'
 }
 
 let sitePick = { sites: [], chosen: null, hover: 0, view: [] }
@@ -835,8 +842,20 @@ function showDomainRecords(d) {
   $('d-txt-host').textContent = rel(txtFull)
   $('d-txt-full').textContent = txtFull
   $('d-txt-value').textContent = d.txt_value
+  const checkBtn = $('d-check-btn')
+  checkBtn.dataset.id = d.id || ''
+  checkBtn.disabled = !d.id
+  const b = d.id ? state.domains.find(x => x.id === d.id) : null
+  $('d-steps-live').innerHTML = domainStepsHtml(b)
   $('domain-step-form').style.display = 'none'
   $('domain-step-records').style.display = ''
+}
+
+// Re-open the setup dialog for a pending binding straight from the list row.
+function openDomainSetup(id) {
+  const b = state.domains.find(x => x.id === id)
+  if (!b || !b.dns_records) return
+  showDomainRecords(Object.assign({ id: b.id, hostname: b.hostname }, b.dns_records))
 }
 
 function finishDomainAdd() { closeModal('ov-domain'); loadDomains() }
@@ -852,7 +871,7 @@ async function addDomain() {
     const r = await api('/api/domains', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ did, hostname }) })
     const d = await r.json()
     if (!r.ok) { err.textContent = d.error || _t.opFail; err.style.display = '' }
-    else { toast(_t.domainAdded); showDomainRecords(d) }
+    else { toast(_t.domainAdded); showDomainRecords(d); loadDomains() }
   } catch { err.textContent = _t.networkError; err.style.display = '' }
   btn.disabled = false; btn.textContent = ${JSON.stringify(D.modal.btnDomainNext)}
 }
@@ -902,7 +921,7 @@ async function rotateDomain(btn) {
     if (r.ok) {
       // Re-fetch so the INLINE record card shows the NEW value too — copying
       // a stale value from the row would never verify.
-      showDomainRecords({ hostname, txt_record: d.txt_record, txt_value: d.txt_value }); toast(_t.verifyRotated); loadDomains()
+      showDomainRecords({ id, hostname, txt_record: d.txt_record, txt_value: d.txt_value }); toast(_t.verifyRotated); loadDomains()
     }
     else toast(d.error || _t.opFail, true)
   } catch { toast(_t.networkError, true) }
