@@ -78,7 +78,7 @@ export function validateContentSecurityPolicy(csp: string | null | undefined): v
 }
 
 const SPACE_ID_RE = /^[a-z0-9][a-z0-9-]{2,18}[a-z0-9]$/
-const SPACE_ID_RESERVED = new Set([
+export const SPACE_ID_RESERVED = new Set([
   'www', 'api', 'mcp', 'admin', 'root', 'mail', 'ftp', 'smtp', 'imap',
   'pop', 'ns1', 'ns2', 'cdn', 'git', 'static', 'assets', 'media',
   'app', 'web', 'docs', 'help', 'support', 'status', 'dashboard',
@@ -110,4 +110,25 @@ export function validateCustomSpaceId(id: string): void {
   if (SPACE_ID_RESERVED.has(id)) {
     throw new ValidationError('INVALID_SPACE_ID', `"${id}" is a reserved name`)
   }
+}
+
+/**
+ * Vanity default for a new account's first key: the username as space_id.
+ * Usernames allow underscores and leading/trailing hyphens that space_ids
+ * forbid, so the value is sanitized first; null when nothing usable remains
+ * (too short, reserved, malformed) — callers fall back to a random id.
+ */
+export function vanitySpaceIdFromUsername(username: string): string | null {
+  const s = username
+    .toLowerCase()
+    .replace(/_/g, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-+|-+$/g, '')
+  if (!s) return null
+  try {
+    validateCustomSpaceId(s)
+  } catch {
+    return null
+  }
+  return s
 }

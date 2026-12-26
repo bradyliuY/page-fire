@@ -11,13 +11,14 @@ import {
   getInviteByCode, useInvite,
   createSession, getSessionUser, deleteSession, updateUserPassword,
   listTokensByUser, getTokenByIdForUser, revokeTokenById, countActiveTokensByUser,
+  getTokenBySpaceId,
   listDeploymentsByUser, getDeploymentForUser, getDeploymentById, deleteDeploymentRow, updateDeployment,
   setSpaceIdByTokenId, getTokenUsage,
   listCustomDomainsByUser, getCustomDomainById,
   type UserRow,
 } from '../db/repo.js'
 import { deleteDeploymentFiles } from '../core/deploy.js'
-import { validateCustomSpaceId, ValidationError } from '../core/validate.js'
+import { validateCustomSpaceId, ValidationError, vanitySpaceIdFromUsername } from '../core/validate.js'
 import { DEFAULT_QUOTA_DEPLOYMENTS, DEFAULT_QUOTA_BYTES } from '../core/quota.js'
 import { SECURITY_HEADERS } from './headers.js'
 import { resolveBaseDomain } from './base-domain.js'
@@ -175,7 +176,20 @@ export async function handleApiRequest(
     const passwordHash = await bcrypt.hash(password, 10)
     // Two tables reference each other (users.token_id ↔ tokens.user_id).
     // Order to satisfy FKs: create token (user_id null) → create user → backfill token.user_id.
-    const { token, plainToken, spaceId } = createApiKey(db, config, null, username)
+    // Vanity default: the first key's space_id follows the username (sanitized,
+    // e.g. brady_liu → brady-liu). Falls back to a random id when the sanitized
+    // name is unsuitable (too short / reserved) or already claimed by another key.
+    const vanity = vanitySpaceIdFromUsername(username)
+    const preferVanity = vanity != null && !getTokenBySpaceId(db, vanity)
+    let createdKey: ReturnType<typeof createApiKey>
+    try {
+      createdKey = createApiKey(db, config, null, username, preferVanity ? vanity : undefined)
+    } catch (e) {
+      // Rare race: another key claimed the vanity id between check and insert.
+      if (!preferVanity) throw e
+      createdKey = createApiKey(db, config, null, username)
+    }
+    const { token, plainToken, spaceId } = createdKey
     const user = createUser(db, {
       username, password_hash: passwordHash,
       token_id: token.id, invite_code: invite_code ?? null,
