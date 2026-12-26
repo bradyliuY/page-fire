@@ -20,20 +20,26 @@ const DNS_TIMEOUT_MS = 5000
 /** Real resolver: OS defaults, bounded timeout, results capped to keep responses sane. */
 export function defaultDnsAdapter(): DnsAdapter {
   const lookup = async <T>(fn: (r: Resolver) => Promise<T>, cap: number): Promise<T> => {
-    const r = new Resolver()
-    const timer = setTimeout(() => { try { r.cancel() } catch { /* already done */ } }, DNS_TIMEOUT_MS)
-    try {
-      const res = await fn(r)
-      return (res as unknown[]).slice(0, cap) as T
-    } catch (e) {
-      const code = (e as NodeJS.ErrnoException).code
-      // ENOTFOUND / ENODATA mean "no such record" — an expected empty answer,
-      // not an outage. Real resolver failures (ETIMEOUT, ESERVFAIL) propagate.
-      if (code === 'ENOTFOUND' || code === 'ENODATA') return [] as T
-      throw e
-    } finally {
-      clearTimeout(timer)
+    // One transient timeout / dropped packet must not surface as a check
+    // failure — retry once with a fresh resolver before giving up.
+    let lastErr: unknown
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const r = new Resolver()
+      const timer = setTimeout(() => { try { r.cancel() } catch { /* already done */ } }, DNS_TIMEOUT_MS)
+      try {
+        const res = await fn(r)
+        return (res as unknown[]).slice(0, cap) as T
+      } catch (e) {
+        const code = (e as NodeJS.ErrnoException).code
+        // ENOTFOUND / ENODATA mean "no such record" — an expected empty answer,
+        // not an outage. Real resolver failures (ETIMEOUT, ESERVFAIL) retry once.
+        if (code === 'ENOTFOUND' || code === 'ENODATA') return [] as T
+        lastErr = e
+      } finally {
+        clearTimeout(timer)
+      }
     }
+    throw lastErr
   }
   return {
     resolveTxt: name => lookup(r => r.resolveTxt(name), 16),

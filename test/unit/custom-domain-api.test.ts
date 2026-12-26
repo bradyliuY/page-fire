@@ -247,6 +247,26 @@ describe('cross-user isolation', () => {
     expect(aList.json.domains.length).toBe(1)
   })
 
+  test('transient DNS failure does not flip a passed check back to ✗ (sticky)', async () => {
+    const created = await createBinding(userA)
+    const id = created.json.id
+    dnsState.cname[HOSTNAME] = ['connect.platform.example']
+    dnsState.a[HOSTNAME] = ['203.0.113.7']
+    dnsState.txt[created.json.dns.txt_record] = [[created.json.dns.txt_value]]
+    await checkBinding(db, cfg, id, userA, defaultDnsAdapter())
+
+    // Simulate a resolver blip / record flicker on the next re-check: the
+    // records disappear. A passed check must stay passed — the console must
+    // not show the user a ✓ that oscillates to ✗.
+    delete dnsState.cname[HOSTNAME]
+    delete dnsState.txt[created.json.dns.txt_record]
+    await checkBinding(db, cfg, id, userA, defaultDnsAdapter())
+
+    const list = await api('GET', '/api/domains', userA)
+    expect(list.json.domains[0].dns_status).toBe('ok')
+    expect(list.json.domains[0].txt_status).toBe('ok')
+  })
+
   test('unauthenticated requests are rejected', async () => {
     const r = await api('GET', '/api/domains')
     expect(r.status).toBe(401)

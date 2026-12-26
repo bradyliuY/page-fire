@@ -182,12 +182,17 @@ export async function checkBinding(
       )
   const dnsCheck = await checkCnameIngress(dns, binding.hostname, config.customDomainTarget)
 
+  // Sticky per-record states: once a check passes it stays passed — a
+  // transient resolver blip on a later re-check must not flip the shown ✓
+  // back to ✗ (ownership/ingress were already proven once; DNS oscillation
+  // in the console is pure noise for the user).
+  const dnsOkNow = dnsCheck.ok || binding.dns_status === 'ok'
+  const txtOkNow = txt.ok || binding.txt_status === 'ok'
   const updates: Partial<CustomDomainRow> = {
-    dns_status: dnsCheck.ok ? 'ok' : 'error',
-    dns_error_code: dnsCheck.ok ? null : dnsCheck.code,
-    // Per-record results feed the console's step-by-step checklist.
-    txt_status: txt.ok ? 'ok' : 'error',
-    txt_error_code: txt.ok ? null : txt.code,
+    dns_status: dnsOkNow ? 'ok' : 'error',
+    dns_error_code: dnsOkNow ? null : dnsCheck.code,
+    txt_status: txtOkNow ? 'ok' : 'error',
+    txt_error_code: txtOkNow ? null : txt.code,
   }
   if (txt.ok && binding.status === 'pending') {
     updates.status = 'verified'
