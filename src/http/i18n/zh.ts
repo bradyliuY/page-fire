@@ -369,6 +369,8 @@ export const zh = {
       titleRotate: '继续设置：重新获取 DNS 记录值',
       pendingHint: '到你的 DNS 服务商添加下面两条记录，然后点「立即检测」。也可以不加理会 —— 系统每几分钟自动检测，通过即自动签发。',
       titleCopyRecord: '复制记录值',
+      verifyExpires: 'TXT 验证值 {t} 后过期 —— 过期后点行内 🔑 重新生成',
+      verifyExpired: 'TXT 验证值已过期 —— 点行内 🔑 重新生成，再到 DNS 更新记录值',
       stepCnameOk: 'CNAME 已检测到',
       stepCnameWait: 'CNAME 未检测到 —— 确认主机记录与指向值；DNS 生效通常 1-2 分钟',
       stepTxtOk: 'TXT 已检测到',

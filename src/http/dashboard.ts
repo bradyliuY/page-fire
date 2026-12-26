@@ -635,6 +635,19 @@ function renderDomains() {
     let pendingLine = ''
     if (b.status === 'pending' && b.dns_records) {
       const r = b.dns_records
+      // Verification values live 48h — show the countdown before it bites.
+      let expiryNote = ''
+      if (b.verification_expires_at) {
+        const left = b.verification_expires_at - Date.now()
+        if (left <= 0) {
+          expiryNote = '<div class="phint" style="color:var(--red)">' + esc(DOM.verifyExpired) + '</div>'
+        } else if (left < 24 * 3600_000) {
+          const h = Math.floor(left / 3600_000), m = Math.floor((left % 3600_000) / 60_000)
+          const t = h > 0 ? h + 'h ' + m + 'm' : m + 'm'
+          const urgent = left < 2 * 3600_000
+          expiryNote = '<div class="phint"' + (urgent ? ' style="color:var(--red)"' : '') + '>' + esc(DOM.verifyExpires).replace('{t}', t) + '</div>'
+        }
+      }
       // Step-by-step checklist: each record shows its live detection state so
       // the user always knows what is done, what failed, and what is left.
       const mark = st => st === 'ok' ? '<span class="st-ok">✓</span>' : st === 'error' ? '<span class="st-err">✗</span>' : '<span class="st-wait">○</span>'
@@ -646,6 +659,7 @@ function renderDomains() {
       }
       const st1 = b.dns_status, st2 = b.txt_status || 'pending'
       pendingLine =
+        expiryNote +
         '<div class="phint">' + esc(DOM.pendingHint) + '</div>' +
         '<div class="dset">' +
           '<div class="dset-row"><span class="rt">CNAME</span><code>' + esc(r.cname_record) + '</code><span class="arr">→</span><code>' + esc(r.cname_value) + '</code><button class="icon-btn" data-copy="' + esc(r.cname_value) + '" onclick="copyDataAttr(this)" title="' + esc(DOM.titleCopyRecord) + '">⧉</button></div>' +
@@ -831,9 +845,13 @@ async function rotateDomain(btn) {
   try {
     const r = await api('/api/domains/' + encodeURIComponent(id) + '/rotate', { method:'POST' })
     const d = await r.json()
-    if (r.ok) { showDomainRecords({ hostname, txt_record: d.txt_record, txt_value: d.txt_value }); toast(_t.verifyRotated) }
-    else toast(d.error || _t.opFail)
-  } catch { toast(_t.networkError) }
+    if (r.ok) {
+      // Re-fetch so the INLINE record card shows the NEW value too — copying
+      // a stale value from the row would never verify.
+      showDomainRecords({ hostname, txt_record: d.txt_record, txt_value: d.txt_value }); toast(_t.verifyRotated); loadDomains()
+    }
+    else toast(d.error || _t.opFail, true)
+  } catch { toast(_t.networkError, true) }
   btn.textContent = '🔑'; btn.disabled = false
 }
 
@@ -938,7 +956,7 @@ function closeReveal() { closeModal('ov-reveal'); loadKeys() }
 function copyTok() { copyText($('r-token').textContent, () => toast(_t.copied), () => toast(_t.copyFail)) }
 
 // DNS-record copy buttons in the bind dialog (CNAME / TXT values).
-function copyDomainRecord(elId) { copyText($(elId).textContent, () => toast(_t.copied), () => toast(_t.copyFail)) }
+function copyDomainRecord(elId) { copyText($(elId).textContent, () => toast(_t.copied), () => toast(_t.copyFail, true)) }
 
 // Copy from a data-copy attribute (inline record rows).
 function copyDataAttr(btn) { copyText(btn.dataset.copy, () => toast(_t.copied), () => toast(_t.copyFail)) }

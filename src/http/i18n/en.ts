@@ -371,6 +371,8 @@ export const en: Translations = {
       titleRotate: 'Continue setup: re-fetch DNS records',
       pendingHint: 'Add these two records at your DNS provider, then click "Check now". Or simply wait — the system auto-checks every few minutes and issues the certificate once both pass.',
       titleCopyRecord: 'Copy record value',
+      verifyExpires: 'TXT value expires in {t} — click 🔑 on this row to regenerate it',
+      verifyExpired: 'TXT value expired — click 🔑 on this row to regenerate, then update the record at your DNS provider',
       stepCnameOk: 'CNAME detected',
       stepCnameWait: 'CNAME not detected — double-check the host and target; DNS usually takes 1–2 minutes',
       stepTxtOk: 'TXT detected',
