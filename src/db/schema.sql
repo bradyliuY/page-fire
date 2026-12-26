@@ -96,6 +96,8 @@ CREATE TABLE IF NOT EXISTS custom_domains (
   status                    TEXT NOT NULL DEFAULT 'pending',
   dns_status                TEXT NOT NULL DEFAULT 'pending',
   dns_error_code            TEXT,
+  txt_status                TEXT NOT NULL DEFAULT 'pending',
+  txt_error_code            TEXT,
   cert_status               TEXT NOT NULL DEFAULT 'none',
   certificate_ref           TEXT,
   cert_expires_at           INTEGER,

@@ -165,6 +165,9 @@ export async function checkBinding(
   const updates: Partial<CustomDomainRow> = {
     dns_status: dnsCheck.ok ? 'ok' : 'error',
     dns_error_code: dnsCheck.ok ? null : dnsCheck.code,
+    // Per-record results feed the console's step-by-step checklist.
+    txt_status: txt.ok ? 'ok' : 'error',
+    txt_error_code: txt.ok ? null : txt.code,
   }
   if (txt.ok && binding.status === 'pending') {
     updates.status = 'verified'

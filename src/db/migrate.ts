@@ -37,6 +37,8 @@ export function openDb(dbPath: string): Database.Database {
     'ALTER TABLE deployments ADD COLUMN content_security_policy TEXT',
     'ALTER TABLE custom_domains ADD COLUMN verification_token TEXT',
     'ALTER TABLE custom_domains ADD COLUMN last_check_at INTEGER',
+    'ALTER TABLE custom_domains ADD COLUMN txt_status TEXT',
+    'ALTER TABLE custom_domains ADD COLUMN txt_error_code TEXT',
   ]
   for (const stmt of colMigrations) {
     try { db.prepare(stmt).run() } catch { /* column already exists */ }

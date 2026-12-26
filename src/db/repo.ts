@@ -289,6 +289,8 @@ export interface CustomDomainRow {
   status: string            // pending | verified | active | unbinding
   dns_status: string        // pending | checking | ok | error
   dns_error_code: string | null
+  txt_status: string | null // pending | ok | error — ownership TXT check result, surfaced per-step in the console
+  txt_error_code: string | null
   cert_status: string       // none | queued | issuing | issued | deployed | renewing | failed | expired
   certificate_ref: string | null
   cert_expires_at: number | null
@@ -321,6 +323,7 @@ export function createCustomDomain(db: Database.Database, fields: {
     verification_expires_at: fields.verification_expires_at,
     verified_at: null, bind_version: 1,
     status: 'pending', dns_status: 'pending', dns_error_code: null,
+    txt_status: 'pending', txt_error_code: null,
     cert_status: 'none', certificate_ref: null, cert_expires_at: null, cert_renewed_at: null,
     last_error_code: null, last_error: null, retry_at: null, last_check_at: null,
     created_at: now, updated_at: now,
@@ -390,7 +393,7 @@ export function updateCustomDomain(db: Database.Database, id: string, updates: P
   const allowed = new Set([
     'verification_token_hash', 'verification_token', 'verification_expires_at', 'verified_at', 'bind_version',
     'last_check_at',
-    'status', 'dns_status', 'dns_error_code', 'cert_status', 'certificate_ref',
+    'status', 'dns_status', 'dns_error_code', 'txt_status', 'txt_error_code', 'cert_status', 'certificate_ref',
     'cert_expires_at', 'cert_renewed_at', 'last_error_code', 'last_error', 'retry_at', 'updated_at',
   ])
   const sets: string[] = []

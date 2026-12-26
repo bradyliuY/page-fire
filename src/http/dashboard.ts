@@ -141,6 +141,16 @@ h1{font-size:23px;font-weight:680;letter-spacing:-.5px}
 .dset-row .arr{color:var(--dim)}
 .dset-row .icon-btn{margin-left:auto;flex-shrink:0}
 .phint{font-size:11.5px;color:var(--dim);margin-top:4px;line-height:1.6}
+.steps-live{margin-top:8px;display:flex;flex-direction:column;gap:4px}
+.stline{display:flex;align-items:baseline;gap:8px;font-size:12px;line-height:1.6}
+.stline>span:last-child{color:var(--muted)}
+.st-ok{color:var(--green);font-weight:650;flex-shrink:0}
+.st-err{color:var(--red);font-weight:650;flex-shrink:0}
+.st-wait{color:var(--dim);flex-shrink:0}
+.st-msg{color:var(--red);font-size:11.5px}
+.btn-mini{margin-top:8px;background:var(--fire-dim);border:1px solid rgba(249,115,22,.3);color:var(--fire2);border-radius:8px;padding:6px 14px;font-size:12.5px;cursor:pointer;transition:.15s;font-family:inherit}
+.btn-mini:hover{background:rgba(249,115,22,.2)}
+.btn-mini:disabled{opacity:.6;cursor:default}
 .dlink{color:inherit;text-decoration:none}
 .dlink:hover{color:var(--fire2);text-decoration:underline}
 .dlink .lk{font-size:10px;opacity:.55;margin-left:2px}
@@ -599,12 +609,24 @@ function renderDomains() {
     let pendingLine = ''
     if (b.status === 'pending' && b.dns_records) {
       const r = b.dns_records
+      // Step-by-step checklist: each record shows its live detection state so
+      // the user always knows what is done, what failed, and what is left.
+      const mark = st => st === 'ok' ? '<span class="st-ok">✓</span>' : st === 'error' ? '<span class="st-err">✗</span>' : '<span class="st-wait">○</span>'
+      const stepErr = (st, code) => st === 'error' && code
+        ? '<span class="st-msg">' + esc((DOM.errMap && DOM.errMap[code]) || code) + '</span>' : ''
+      const st1 = b.dns_status, st2 = b.txt_status || 'pending'
       pendingLine =
         '<div class="phint">' + esc(DOM.pendingHint) + '</div>' +
         '<div class="dset">' +
           '<div class="dset-row"><span class="rt">CNAME</span><code>' + esc(r.cname_record) + '</code><span class="arr">→</span><code>' + esc(r.cname_value) + '</code><button class="icon-btn" data-copy="' + esc(r.cname_value) + '" onclick="copyDataAttr(this)" title="' + esc(DOM.titleCopyRecord) + '">⧉</button></div>' +
           '<div class="dset-row"><span class="rt">TXT</span><code>' + esc(r.txt_record) + '</code><span class="arr">→</span><code class="mono-wrap">' + esc(r.txt_value) + '</code><button class="icon-btn" data-copy="' + esc(r.txt_value) + '" onclick="copyDataAttr(this)" title="' + esc(DOM.titleCopyRecord) + '">⧉</button></div>' +
-        '</div>'
+        '</div>' +
+        '<div class="steps-live">' +
+          '<div class="stline">' + mark(st1) + '<span>' + (st1 === 'ok' ? esc(DOM.stepCnameOk) : esc(DOM.stepCnameWait) + stepErr(st1, b.dns_error_code)) + '</span></div>' +
+          '<div class="stline">' + mark(st2) + '<span>' + (st2 === 'ok' ? esc(DOM.stepTxtOk) : esc(DOM.stepTxtWait) + stepErr(st2, b.txt_error_code)) + '</span></div>' +
+          '<div class="stline"><span class="st-wait">○</span><span>' + esc(DOM.stepAuto) + '</span></div>' +
+        '</div>' +
+        '<button class="btn-mini" data-id="' + esc(b.id) + '" onclick="checkDomain(this)">' + esc(DOM.btnCheckNow) + '</button>'
     }
     const expiry = b.cert_expires_at ? fmtDate(b.cert_expires_at) : DOM.certNever
     // Custom domain is clickable only once its cert is actually serving (443);
@@ -739,13 +761,14 @@ async function addDomain() {
 
 async function checkDomain(btn) {
   const id = btn.dataset.id
-  btn.textContent = '⏳'; btn.disabled = true
+  const idle = btn.classList.contains('btn-mini') ? DOM.btnCheckNow : '⟳'
+  btn.textContent = DOM.checking; btn.disabled = true
   try {
     const r = await api('/api/domains/' + encodeURIComponent(id) + '/check', { method:'POST' })
     const d = await r.json()
     if (r.ok) { toast(d.issuance_queued || d.issuanceQueued ? _t.certQueued : _t.domainCheckOk); loadDomains() }
-    else { toast((d.error || _t.domainCheckFail) + (d.code ? ' (' + d.code + ')' : '')); btn.textContent = '⟳'; btn.disabled = false }
-  } catch { toast(_t.networkError); btn.textContent = '⟳'; btn.disabled = false }
+    else { toast((d.error || _t.domainCheckFail) + (d.code ? ' (' + d.code + ')' : '')); btn.textContent = idle; btn.disabled = false }
+  } catch { toast(_t.networkError); btn.textContent = idle; btn.disabled = false }
 }
 
 async function retryDomain(btn) {

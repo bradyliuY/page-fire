@@ -210,6 +210,9 @@ describe('cross-user isolation', () => {
     expect(rec.cname_value).toBe('connect.platform.example')
     expect(rec.txt_record).toBe('_pagefire-verification.' + HOSTNAME)
     expect(rec.txt_value).toMatch(/^pagefire-verify=/)
+    // Per-record detection states feed the console's step checklist.
+    expect(aList.json.domains[0].dns_status).toBe('pending')
+    expect(aList.json.domains[0].txt_status).toBe('pending')
   })
 
   test('verified bindings no longer expose the plaintext verification value', async () => {
@@ -223,6 +226,8 @@ describe('cross-user isolation', () => {
     const list = await api('GET', '/api/domains', userA)
     expect(list.json.domains[0].status).toBe('verified')
     expect(list.json.domains[0].dns_records).toBeNull()
+    expect(list.json.domains[0].txt_status).toBe('ok')
+    expect(list.json.domains[0].dns_status).toBe('ok')
   })
 
   test('another user cannot check, rotate, retry, or unbind a binding', async () => {
