@@ -28,11 +28,11 @@ import { DryRunCertExecutor, AcmeCertExecutor } from './cert-executor.js'
 import type { CertExecutor as CertExecutorType } from './cert-executor.js'
 import { checkBinding } from './service.js'
 import { defaultDnsAdapter, type DnsAdapter } from './dns.js'
-import { MAX_TASK_ATTEMPTS, RETRY_BACKOFF_MS } from './service.js'
+import { MAX_TASK_ATTEMPTS, RETRY_BACKOFF_MS, backoffFor } from './service.js'
 import { rmSync } from 'fs'
 import { join } from 'path'
 
-export { MAX_TASK_ATTEMPTS, RETRY_BACKOFF_MS }
+export { MAX_TASK_ATTEMPTS, RETRY_BACKOFF_MS, backoffFor }
 
 /**
  * Auto-verify pass: pending bindings whose DNS (CNAME + TXT) the user has
@@ -287,7 +287,7 @@ export class CertWorker {
     if (attempts >= MAX_TASK_ATTEMPTS) {
       updateCertTask(this.db, task.id, { status: 'failed', attempts, last_error: message.slice(0, 500), updated_at: this.now() })
     } else {
-      const backoff = RETRY_BACKOFF_MS[Math.min(attempts - 1, RETRY_BACKOFF_MS.length - 1)]
+      const backoff = backoffFor(attempts, message)
       updateCertTask(this.db, task.id, {
         status: 'queued', attempts, next_retry_at: this.now() + backoff,
         last_error: message.slice(0, 500), updated_at: this.now(),
@@ -304,11 +304,12 @@ export class CertWorker {
       // already-expired cert keeps the stronger 'expired' badge — renewal
       // failing again doesn't make the state less serious than it is.
       const alreadyExpired = binding.cert_expires_at != null && binding.cert_expires_at <= this.now()
+      const retryBackoff = backoffFor(attempts, message)
       updateCustomDomain(this.db, binding.id, {
         cert_status: alreadyExpired ? 'expired' : 'failed',
         last_error_code: task.kind === 'renew' ? 'RENEW_FAILED' : 'ISSUE_FAILED',
         last_error: message.slice(0, 300),
-        retry_at: this.now() + RETRY_BACKOFF_MS[Math.min(attempts - 1, RETRY_BACKOFF_MS.length - 1)],
+        retry_at: this.now() + retryBackoff,
       })
     }
     console.error(`[cert-worker] task ${task.kind} failed for ${binding.hostname} (attempt ${attempts}):`, message)

@@ -24,6 +24,26 @@ export const MAX_DOMAINS_PER_USER = 10
 export const MAX_TASK_ATTEMPTS = 5
 export const RETRY_BACKOFF_MS = [1 * 3600_000, 4 * 3600_000, 12 * 3600_000, 24 * 3600_000, 24 * 3600_000]
 
+/**
+ * Failure-type-aware backoff (cert-manager-style): CA rate limits must be
+ * respected with a long wait; transient network/TLS blips (e.g. intermittent
+ * blocking of the CA endpoint from some networks) deserve a short retry
+ * window since they pass on their own; everything else follows the standard
+ * escalation ladder. ±15% jitter keeps multiple failing bindings from
+ * retrying in lockstep (thundering herd).
+ */
+export function backoffFor(attempts: number, message: string): number {
+  let base: number
+  if (/rateLimited|too many (failed )?(validations|requests)|Status: 429/i.test(message)) {
+    base = 2 * 3600_000
+  } else if (/curl|SSL|TLS|error code: 3\d|timed out|Unknown status|connection|Refused|reset by peer/i.test(message)) {
+    base = 10 * 60_000
+  } else {
+    base = RETRY_BACKOFF_MS[Math.min(attempts - 1, RETRY_BACKOFF_MS.length - 1)]
+  }
+  return Math.round(base * (0.85 + Math.random() * 0.3))
+}
+
 export class DomainError extends Error {
   constructor(public code: string, message: string) {
     super(message)

@@ -152,7 +152,11 @@ export class AcmeCertExecutor implements CertExecutor {
       child.on('close', code => resolve({ code: code ?? -1, stdout, stderr }))
     })
     if (result.code !== 0) {
-      throw new Error(`acme.sh issue failed (${result.code}); see acme.sh logs`)
+      // Carry the acme.sh output tail into the error so the failure reason
+      // (TLS reset vs rate limit vs validation failure) is visible in the
+      // worker log and the binding's last_error — never a bare exit code.
+      const tail = (result.stdout + '\n' + result.stderr).trim().split('\n').filter(Boolean).slice(-4).join(' | ').slice(0, 400)
+      throw new Error(`acme.sh issue failed (${result.code}): ${tail || 'no output'}`)
     }
 
     // acme.sh with --cert-home writes <cert-home>/<hostname>_ecc/. Bridge it

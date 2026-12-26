@@ -5,7 +5,8 @@ import { join } from 'path'
 import { openDb } from '../../src/db/migrate.js'
 import type Database from 'better-sqlite3'
 import { createToken, createUser, createDeployment, createCustomDomain, getCustomDomainById, updateCustomDomain, createCertTask, getCertTaskById, updateCertTask } from '../../src/db/repo.js'
-import { CertWorker, buildExecutorFromConfig, MAX_TASK_ATTEMPTS, AUTO_CHECK_INTERVAL_MS } from '../../src/domains/cert-worker.js'
+import { CertWorker, buildExecutorFromConfig, MAX_TASK_ATTEMPTS, AUTO_CHECK_INTERVAL_MS, backoffFor } from '../../src/domains/cert-worker.js'
+import { RETRY_BACKOFF_MS } from '../../src/domains/service.js'
 import { DryRunCertExecutor } from '../../src/domains/cert-executor.js'
 import { NginxPublisher } from '../../src/domains/nginx-publisher.js'
 import { hashVerificationSecret } from '../../src/domains/dns.js'
@@ -375,5 +376,35 @@ describe('buildExecutorFromConfig', () => {
     expect(buildExecutorFromConfig(config).name).toBe('dry-run')
     const acmeWorker = buildExecutorFromConfig({ ...config, certExecutor: 'acme' })
     expect(acmeWorker.name).toBe('acme')
+  })
+})
+
+describe('backoffFor — failure-type-aware retry', () => {
+  const NET = 'acme.sh issue failed (1): Please refer to ... error code: 35 | origin.openhkt.com: Unknown status: . Verification error:'
+  const RATE = 'acme.sh issue failed (1): {"type":"urn:ietf:params:acme:error:rateLimited","detail":"too many failed validations"}'
+
+  test('network/TLS blips retry on a short window (~10 min ± jitter)', () => {
+    for (let i = 0; i < 5; i++) {
+      const b = backoffFor(1, NET)
+      expect(b).toBeGreaterThanOrEqual(Math.round(10 * 60_000 * 0.85))
+      expect(b).toBeLessThanOrEqual(Math.round(10 * 60_000 * 1.15))
+    }
+  })
+
+  test('CA rate limits are respected with a long wait (~2h ± jitter)', () => {
+    for (let i = 0; i < 5; i++) {
+      const b = backoffFor(1, RATE)
+      expect(b).toBeGreaterThanOrEqual(Math.round(2 * 3600_000 * 0.85))
+      expect(b).toBeLessThanOrEqual(Math.round(2 * 3600_000 * 1.15))
+    }
+  })
+
+  test('other failures follow the standard escalation ladder (± jitter)', () => {
+    for (let attempts = 1; attempts <= 4; attempts++) {
+      const b = backoffFor(attempts, 'dry-run simulated failure for x')
+      const base = RETRY_BACKOFF_MS[attempts - 1]
+      expect(b).toBeGreaterThanOrEqual(Math.round(base * 0.85))
+      expect(b).toBeLessThanOrEqual(Math.round(base * 1.15))
+    }
   })
 })
