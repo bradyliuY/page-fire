@@ -739,6 +739,19 @@ function renderDomains() {
   el.innerHTML = '<div class="group">' + rows + '</div>'
 }
 
+// Wizard position marker: current step highlighted (orange), earlier steps
+// get a green check — the user always knows which stage they are in.
+function setWizard(n) {
+  for (let i = 1; i <= 3; i++) {
+    const el = $('wiz-' + i)
+    if (!el) continue
+    el.classList.toggle('active', i === n)
+    el.classList.toggle('done', i < n)
+    const wn = el.querySelector('.wn')
+    if (wn) wn.textContent = i < n ? '✓' : String(i)
+  }
+}
+
 // Step checklist HTML for one pending binding — rendered inside the setup
 // dialog (and refreshed there by loadDomains while the dialog is open).
 function domainStepsHtml(b) {
