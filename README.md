@@ -288,7 +288,7 @@ docs/                 # 文档索引见 docs/README.md
 ## 安全说明
 
 - **服务端永不执行用户代码**：HTML/JS 只在访客浏览器运行
-- **Token 密钥永不进 URL**：域名使用不透明随机 `space_id` 映射，DB 只存哈希
+- **Token 密钥永不进 URL**：域名使用不透明 `space_id` 映射（随机生成；注册账号的首个 Key 为用户名派生，可随时更换），DB 只存哈希
 - **上传原子化**：写 tmp → 校验（路径穿越 / Zip Slip / zip bomb / SVG 清洗）→ rename
 - **MCP 接入面绑 127.0.0.1**：仅 nginx 代理后对外，强制 Bearer 鉴权
 

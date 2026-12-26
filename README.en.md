@@ -288,7 +288,7 @@ docs/                 # doc index: docs/README.md
 ## Security
 
 - **Server never executes user code**: HTML/JS only runs in the visitor's browser
-- **Token keys never appear in URLs**: Domains use opaque random `space_id` mappings; DB stores only hashes
+- **Token keys never appear in URLs**: Domains use opaque `space_id` mappings (randomly generated; a new account's first key derives from its username, changeable anytime); DB stores only hashes
 - **Atomic uploads**: write to tmp → validate (path traversal / Zip Slip / zip bomb / SVG sanitize) → rename
 - **MCP bound to 127.0.0.1**: Only exposed through nginx reverse proxy; mandatory Bearer auth
 

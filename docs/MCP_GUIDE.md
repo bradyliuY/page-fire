@@ -654,7 +654,7 @@ https://<did>-<space_id>.pagefire.openhkt.com/docs/guide.html
 - `did`（`<did>-<space_id>` 的前半段）：3–32 位，仅 `[a-z0-9]`，不含连字符。
 - `space_id`（后半段，决定「哪个 token 的站点」）：4–20 位 `[a-z0-9-]`，不能以 `-` 开头/结尾、不能含 `--`。用 `set_space_id` 更换。
 
-即 URL 形如 `https://my-report-myteam.pagefire.openhkt.com/`。不传 `did` 时前半段是 6 位随机值，`space_id` 默认 8 位随机值。
+即 URL 形如 `https://my-report-myteam.pagefire.openhkt.com/`。不传 `did` 时前半段是 6 位随机值；`space_id` 通常为 8 位随机值（注册账号的首个 Key 为用户名派生，可用 `set_space_id` 更换）。
 
 **Q: 上传的文件在服务器上执行吗？**
 不会。服务器只静态伺服文件，用户上传的 HTML / JS 只在访客浏览器中运行，服务器侧永远不执行用户代码。
