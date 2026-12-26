@@ -187,6 +187,14 @@ select:focus{border-color:rgba(249,115,22,.5);box-shadow:0 0 0 3px var(--fire-di
 .modal .mdesc{font-size:13px;color:var(--dim);margin-bottom:22px}
 .x{position:absolute;top:16px;right:18px;background:none;border:none;color:var(--dim);font-size:22px;cursor:pointer;line-height:1}
 .x:hover{color:var(--txt)}
+.wiz{display:flex;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap}
+.wstep{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dim);font-weight:500}
+.wstep .wn{width:18px;height:18px;border-radius:50%;border:1px solid var(--bdr2);display:grid;place-items:center;font-size:10.5px;flex-shrink:0}
+.wstep.active{color:var(--fire2);font-weight:600}
+.wstep.active .wn{border-color:var(--fire2);color:var(--fire2)}
+.wstep.done{color:var(--green)}
+.wstep.done .wn{border-color:rgba(74,222,128,.4);color:var(--green)}
+.wsep{color:var(--bdr2);font-size:11px}
 label{font-size:12.5px;color:var(--muted);display:block;margin-bottom:6px;font-weight:500}
 .field{margin-bottom:16px}
 input{width:100%;background:#0a0a0b;border:1px solid var(--bdr);border-radius:9px;padding:10px 13px;color:var(--txt);font-size:14px;outline:none;transition:.15s;font-family:inherit}
@@ -379,11 +387,17 @@ input:focus{border-color:rgba(249,115,22,.5);box-shadow:0 0 0 3px var(--fire-dim
 <div class="ov" id="ov-domain">
   <div class="modal" style="max-width:min(92vw, 760px)">
     <button class="x" onclick="closeModal('ov-domain')">×</button>
+    <div class="wiz">
+      <div class="wstep" id="wiz-1"><span class="wn">1</span>${D.modal.wizSite}</div>
+      <div class="wsep">→</div>
+      <div class="wstep" id="wiz-2"><span class="wn">2</span>${D.modal.wizDns}</div>
+      <div class="wsep">→</div>
+      <div class="wstep" id="wiz-3"><span class="wn">3</span>${D.modal.wizLive}</div>
+    </div>
     <div id="domain-step-form">
       <h2>${D.modal.domainAddTitle}</h2>
       <div class="mdesc">${D.modal.domainAddDesc}</div>
-      <div class="err" id="d-err"></div>
-      <div class="field">
+      <div class="err" id="d-err"></div>      <div class="field">
         <label>${D.modal.labelDomainSite}</label>
         <div class="site-pick">
           <input id="d-site" placeholder="${D.modal.phSiteSearch}" autocomplete="off" autocapitalize="off" spellcheck="false" oninput="renderSiteList(this.value)" onfocus="renderSiteList(this.value)" onkeydown="siteKey(event)" onblur="closeSiteListSoon()">
@@ -419,14 +433,8 @@ input:focus{border-color:rgba(249,115,22,.5);box-shadow:0 0 0 3px var(--fire-dim
           </div>
         </div>
       </div>
-      <div class="steps">
-        <div class="step"><b>1</b>${D.modal.domainStep1}</div>
-        <div class="step"><b>2</b>${D.modal.domainStep2}</div>
-        <div class="step"><b>3</b>${D.modal.domainStep3}</div>
-      </div>
       <button class="btn-mini" id="d-check-btn" data-id="" onclick="checkDomain(this)" style="margin:4px 0 10px">${D.modal.btnCheckNow}</button>
       <div class="warn-once">${D.modal.domainVerifyOnce}</div>
-      <div class="dnote">${D.modal.domainRecordsNote}</div>
       <button class="btn-primary" onclick="finishDomainAdd()">${D.modal.btnDone}</button>
     </div>
   </div>
