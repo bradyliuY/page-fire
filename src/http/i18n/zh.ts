@@ -376,6 +376,8 @@ export const zh = {
       stepAuto: '两项都检测到后自动签发证书并上线，无需其它操作',
       btnCheckNow: '我已添加记录，立即检测',
       checking: '检测中…',
+      txtNotOk: 'TXT 未检测到 —— ',
+      dnsNotOk: 'CNAME 未检测到 —— ',
       // 状态文案
       bindMap: { pending: '待验证', verified: '已验证', active: '已启用', unbinding: '解绑中' },
       dnsMap: { pending: '待配置', checking: '检查中', ok: '正常', error: '异常' },

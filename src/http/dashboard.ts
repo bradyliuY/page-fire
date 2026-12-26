@@ -187,7 +187,8 @@ input:focus{border-color:rgba(249,115,22,.5);box-shadow:0 0 0 3px var(--fire-dim
 .copy{position:absolute;right:9px;top:9px;background:var(--sur2);border:1px solid var(--bdr);border-radius:7px;padding:5px 9px;color:var(--muted);cursor:pointer;font-size:12px;transition:.15s}
 .copy:hover{color:var(--txt);border-color:var(--bdr2)}
 .warn-once{font-size:12px;color:var(--fire2);background:var(--fire-dim);border-radius:8px;padding:8px 12px;margin-bottom:18px}
-.toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%) translateY(20px);background:#fafafa;color:#0a0a0b;font-size:13px;font-weight:600;padding:10px 18px;border-radius:10px;opacity:0;transition:.25s;z-index:200;pointer-events:none}
+.toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%) translateY(20px);background:#fafafa;color:#0a0a0b;font-size:13px;font-weight:600;padding:10px 18px;border-radius:10px;opacity:0;transition:.25s;z-index:200;pointer-events:none;max-width:min(92vw,640px)}
+.toast.warn{background:#450a0a;color:#fca5a5;border:1px solid rgba(248,113,113,.4)}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 /* progress bar */
 .bar{display:flex;align-items:center;gap:10px;margin-top:6px}
@@ -413,7 +414,7 @@ async function api(path, opts) {
   if (r.status === 401) { location.href = '${lang === 'en' ? '/en' : '/'}'; throw new Error('unauth') }
   return r
 }
-function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 1600) }
+function toast(msg, isWarn) { const t = $('toast'); t.textContent = msg; t.classList.toggle('warn', !!isWarn); t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show', 'warn'), isWarn ? 4200 : 1600) }
 function fmtDate(ts) { const d = new Date(ts); return d.getFullYear() + '/' + String(d.getMonth()+1).padStart(2,'0') + '/' + String(d.getDate()).padStart(2,'0') }
 function fmtSize(b){ if(b<1024) return b+' B'; if(b<1048576) return (b/1024).toFixed(1)+' KB'; return (b/1048576).toFixed(1)+' MB' }
 function fmtDateTime(ts){ const d=new Date(ts); const p=n=>String(n).padStart(2,'0'); return d.getFullYear()+'/'+p(d.getMonth()+1)+'/'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes()) }
@@ -766,9 +767,21 @@ async function checkDomain(btn) {
   try {
     const r = await api('/api/domains/' + encodeURIComponent(id) + '/check', { method:'POST' })
     const d = await r.json()
-    if (r.ok) { toast(d.issuance_queued || d.issuanceQueued ? _t.certQueued : _t.domainCheckOk); loadDomains() }
-    else { toast((d.error || _t.domainCheckFail) + (d.code ? ' (' + d.code + ')' : '')); btn.textContent = idle; btn.disabled = false }
-  } catch { toast(_t.networkError); btn.textContent = idle; btn.disabled = false }
+    if (r.ok) {
+      // Result-semantics toast: success, partial, or which record failed —
+      // never a generic "done" that contradicts the checklist below it.
+      if (d.txtOk && d.dnsOk) {
+        toast(d.issuance_queued || d.issuanceQueued ? _t.certQueued : _t.domainCheckOk)
+      } else {
+        const parts = []
+        if (!d.dnsOk) parts.push(_t.dnsNotOk + ((DOM.errMap && DOM.errMap[d.dnsCode]) || d.dnsCode || ''))
+        if (!d.txtOk) parts.push(_t.txtNotOk + ((DOM.errMap && DOM.errMap[d.txtCode]) || d.txtCode || ''))
+        toast(parts.join('；'), true)
+      }
+      loadDomains()
+    }
+    else { toast((d.error || _t.domainCheckFail) + (d.code ? ' (' + d.code + ')' : ''), true); btn.textContent = idle; btn.disabled = false }
+  } catch { toast(_t.networkError, true); btn.textContent = idle; btn.disabled = false }
 }
 
 async function retryDomain(btn) {

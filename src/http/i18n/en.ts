@@ -378,6 +378,8 @@ export const en: Translations = {
       stepAuto: 'Once both pass, the certificate is issued automatically — nothing else to do',
       btnCheckNow: 'Records added — check now',
       checking: 'Checking…',
+      txtNotOk: 'TXT not detected — ',
+      dnsNotOk: 'CNAME not detected — ',
       bindMap: { pending: 'Pending', verified: 'Verified', active: 'Active', unbinding: 'Unbinding' },
       dnsMap: { pending: 'Not configured', checking: 'Checking', ok: 'OK', error: 'Error' },
       certMap: { none: 'Not requested', queued: 'Queued', issuing: 'Issuing', issued: 'Issued', deployed: 'Deployed', renewing: 'Renewing', failed: 'Failed', expired: 'Expired' },
