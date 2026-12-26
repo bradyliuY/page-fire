@@ -159,7 +159,7 @@ describe('POST /api/domains (bind)', () => {
   })
 
   test('rejects invalid hostnames with stable codes', async () => {
-    const bad = ['8.8.8.8', '*.example.com', PLATFORM, 'sub.' + PLATFORM, 'localhost', 'onelabel']
+    const bad = ['203.0.113.9', '*.example.com', PLATFORM, 'sub.' + PLATFORM, 'localhost', 'onelabel']
     for (const h of bad) {
       const r = await api('POST', '/api/domains', userA, { did: didForUser(userA), hostname: h })
       expect(r.status, h).toBe(400)

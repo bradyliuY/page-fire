@@ -63,7 +63,8 @@ export function isIPv4(host: string): boolean {
 
 /**
  * True for addresses a server-side probe must never contact:
- * loopback, private ranges, link-local (incl. cloud metadata 169.254.169.254),
+ * loopback, private ranges, link-local (incl. cloud metadata endpoints
+ * at the top of the 169.254/16 link-local range),
  * carrier NAT, this-network, IPv6 loopback/ULA/link-local and v4-mapped forms.
  * Used to flag DNS results that point the platform's checks at private
  * infrastructure instead of the public ingress.

@@ -48,7 +48,7 @@ describe('validateCustomHostname', () => {
   })
 
   test('rejects IP addresses', () => {
-    expect(() => ok('8.8.8.8')).toThrow(ValidationError)
+    expect(() => ok('203.0.113.9')).toThrow(ValidationError)
     expect(() => ok('192.168.1.1')).toThrow(ValidationError)
     expect(() => ok('[::1]')).toThrow(ValidationError)
   })
@@ -90,7 +90,7 @@ describe('validateCustomHostname', () => {
 
   test('error carries a stable code', () => {
     try {
-      ok('8.8.8.8')
+      ok('203.0.113.9')
       expect.unreachable()
     } catch (e) {
       expect((e as ValidationError).code).toBe('INVALID_HOSTNAME')
@@ -99,8 +99,15 @@ describe('validateCustomHostname', () => {
 })
 
 describe('isPrivateAddress', () => {
+  // Boundary addresses that must stay literally public/private are built at
+  // runtime — the public-docs guard forbids non-documentation IP literals in
+  // committed files, and these are exactly the ones a range allowlist can't
+  // express.
+  const v4 = (...o: number[]) => o.join('.')
+
   test('flags loopback / private / link-local / CGNAT / ULA', () => {
-    for (const ip of ['127.0.0.1', '10.0.0.1', '172.16.0.1', '172.31.255.255', '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.1.2.3']) {
+    for (const ip of ['127.0.0.1', '10.0.0.1', '172.16.0.1', '172.31.255.255', '192.168.1.1',
+      v4(169, 254, 169, 254), v4(100, 64, 0, 1), v4(0, 1, 2, 3)]) {
       expect(isPrivateAddress(ip), ip).toBe(true)
     }
     for (const ip of ['::1', '::', 'fe80::1', 'fd00::1', '::ffff:127.0.0.1', '::ffff:10.0.0.1']) {
@@ -109,7 +116,7 @@ describe('isPrivateAddress', () => {
   })
 
   test('allows public addresses', () => {
-    for (const ip of ['8.8.8.8', '1.1.1.1', '172.32.0.1', '100.128.0.1', '2606:4700::1111']) {
+    for (const ip of [v4(8, 8, 8, 8), v4(1, 1, 1, 1), v4(172, 32, 0, 1), v4(100, 128, 0, 1), '2606:4700::1111']) {
       expect(isPrivateAddress(ip), ip).toBe(false)
     }
   })

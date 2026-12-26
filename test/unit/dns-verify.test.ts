@@ -93,14 +93,14 @@ describe('checkCnameIngress', () => {
   })
 
   test('reports a missing CNAME (no record at all)', async () => {
-    const r = await checkCnameIngress(fakeDns({ a: { [HOST]: ['1.2.3.4'] } }), HOST, TARGET)
+    const r = await checkCnameIngress(fakeDns({ a: { [HOST]: ['203.0.113.44'] } }), HOST, TARGET)
     expect(r).toEqual({ ok: false, code: 'DNS_CNAME_MISSING' })
   })
 
   test('reports a mismatched CNAME target', async () => {
     const dns = fakeDns({
       cname: { [HOST]: ['other.example'] },
-      a: { [HOST]: ['1.2.3.4'] },
+      a: { [HOST]: ['203.0.113.44'] },
     })
     const r = await checkCnameIngress(dns, HOST, TARGET)
     expect(r).toEqual({ ok: false, code: 'DNS_CNAME_MISMATCH' })
@@ -109,7 +109,7 @@ describe('checkCnameIngress', () => {
   test('reports a chain resolving only to private addresses', async () => {
     const dns = fakeDns({
       cname: { [HOST]: [TARGET] },
-      a: { [HOST]: ['169.254.169.254'] },
+      a: { [HOST]: ['10.0.0.99'] },
     })
     const r = await checkCnameIngress(dns, HOST, TARGET)
     expect(r).toEqual({ ok: false, code: 'DNS_PRIVATE_TARGET' })
