@@ -124,10 +124,11 @@ h1{font-size:23px;font-weight:680;letter-spacing:-.5px}
 
 /* custom domains */
 .site-pick{position:relative}
-.site-list{position:absolute;left:0;right:0;top:calc(100% + 4px);background:var(--sur);border:1px solid var(--bdr);border-radius:10px;max-height:210px;overflow:auto;z-index:5;box-shadow:0 8px 24px rgba(0,0,0,.18)}
-.site-item{padding:9px 12px;font-size:13px;cursor:pointer;display:flex;justify-content:space-between;gap:10px;align-items:center;color:var(--txt)}
-.site-item.on,.site-item:hover{background:rgba(128,128,128,.12)}
-.site-item .sid{color:var(--dim);font-family:'SF Mono',ui-monospace,monospace;font-size:11.5px}
+.site-list{position:absolute;left:0;right:0;top:calc(100% + 4px);background:#0f0f11;border:1px solid var(--bdr2);border-radius:9px;max-height:210px;overflow:auto;z-index:5;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.site-item{padding:9px 12px;font-size:13px;cursor:pointer;display:flex;justify-content:space-between;gap:10px;align-items:center;color:var(--txt);min-width:0}
+.site-item>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.site-item.on,.site-item:hover{background:rgba(249,115,22,.1)}
+.site-item .sid{color:var(--dim);font-family:'SF Mono',ui-monospace,monospace;font-size:11.5px;flex-shrink:0}
 .site-empty{padding:9px 12px;font-size:12.5px;color:var(--dim)}
 .dlink{color:inherit;text-decoration:none}
 .dlink:hover{color:var(--fire2);text-decoration:underline}
