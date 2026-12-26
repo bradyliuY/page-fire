@@ -21,7 +21,7 @@ import {
   getCustomDomainById, updateCustomDomain, createCertTask, hasOpenCertTask,
   deleteCustomDomainRow, listDomainsDueForRenewal, type CertTaskRow, type CustomDomainRow,
 } from '../db/repo.js'
-import { renderDomainConf } from './nginx-template.js'
+import { renderDomainConf, renderHttpConf } from './nginx-template.js'
 import { NginxPublisher } from './nginx-publisher.js'
 import { DryRunCertExecutor, AcmeCertExecutor } from './cert-executor.js'
 import type { CertExecutor as CertExecutorType } from './cert-executor.js'
@@ -178,11 +178,29 @@ export class CertWorker {
     updateCustomDomain(this.db, binding.id, { cert_status: isRenew ? 'renewing' : 'issuing' })
 
     // 1. Issue/renew the certificate (files land under certDir/<hostname>/).
+    //
+    // Phase 0 — first issuance only: publish the per-domain ACME-only :80
+    // block so Let's Encrypt's HTTP-01 validator reaches the webroot via this
+    // domain's exact server_name (which beats any default_server). Without it
+    // the challenge would land on some unrelated vhost and issuance could
+    // never complete. Skipped when a config is already live (renew/retry) —
+    // that config already carries the ACME location, and pre-publishing must
+    // never clobber a serving config before issuance is known to succeed.
+    const upstream = upstreamAddress(this.config)
+    if (!this.deps.publisher.hasLiveConfig(binding.hostname)) {
+      const preConf = renderHttpConf(binding.hostname, {
+        certDir: this.config.certDir,
+        acmeWebroot: this.config.nginxAcmeWebroot ?? this.config.acmeWebroot,
+        upstreamHost: upstream.host,
+        upstreamPort: upstream.port,
+      })
+      await this.deps.publisher.publish(binding.hostname, preConf, this.config.certDir)
+    }
+
     const cert = await this.deps.executor.issue(binding.hostname)
 
     // 2. Publish the nginx config referencing it: staged → checked → atomic
     //    swap → reload, with automatic rollback to the previous config.
-    const upstream = upstreamAddress(this.config)
     // Conf text carries nginx's own view of the shared dirs (defaults to the
     // host paths when nginx reads them from the same filesystem).
     const conf = renderDomainConf(binding.hostname, {

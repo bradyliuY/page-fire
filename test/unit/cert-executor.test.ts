@@ -87,7 +87,9 @@ describe('AcmeCertExecutor', () => {
     expect(a[a.indexOf('--webroot') + 1]).toBe(webroot)
     expect(a[a.indexOf('--cert-home') + 1]).toBe(certDir)
     expect(a[a.indexOf('--server') + 1]).toBe('letsencrypt_test')
-    expect(a).toContain('--non-interactive')
+    // acme.sh has no --non-interactive flag (that's certbot's) — passing it
+    // makes the binary exit 1 at argument parsing, before contacting the CA.
+    expect(a).not.toContain('--non-interactive')
   })
 
   test('non-zero acme.sh exit surfaces as a failure (no layout installed)', async () => {

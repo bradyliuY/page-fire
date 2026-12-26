@@ -139,7 +139,8 @@ export class AcmeCertExecutor implements CertExecutor {
       '--cert-home', this.opts.certDir,
       '--keylength', 'ec-256',
       '--server', this.opts.ca ?? 'letsencrypt',
-      '--non-interactive',
+      // NOTE: no --non-interactive — acme.sh has no such flag (that's certbot's);
+      // passing it exits 1 at argument parsing before any CA contact.
     ]
     const result = await new Promise<{ code: number; stdout: string; stderr: string }>((resolve, reject) => {
       const child = spawn('acme.sh', args, { shell: false, env })

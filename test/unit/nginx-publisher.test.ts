@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, mkdirSync
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { NginxPublisher, structuralCheck, runCommandTemplate } from '../../src/domains/nginx-publisher.js'
-import { renderDomainConf } from '../../src/domains/nginx-template.js'
+import { renderDomainConf, renderHttpConf } from '../../src/domains/nginx-template.js'
 
 const HOST = 'site.customer.example'
 
@@ -66,6 +66,25 @@ describe('structuralCheck', () => {
       join(certDir, 'other.example', 'fullchain.pem') + '; ssl_certificate_key ' +
       join(certDir, 'other.example', 'privkey.pem') + '; }')
     expect(structuralCheck(HOST, p, certDir)).toMatch(/outside domain cert dir/)
+  })
+
+  test('accepts the ACME-only pre-issuance block (no cert exists yet)', () => {
+    // Phase 1 of issuance: the pure :80 ACME block is published BEFORE the
+    // certificate exists so LE's HTTP-01 validator reaches the webroot.
+    const p = join(confDir, 'c.conf')
+    mkdirSync(confDir, { recursive: true })
+    writeFileSync(p, renderHttpConf(HOST, {
+      certDir, acmeWebroot: join(root, 'webroot'), upstreamHost: '127.0.0.1', upstreamPort: 4000,
+    }))
+    expect(readFileSync(p, 'utf8')).not.toContain('ssl_certificate')
+    expect(structuralCheck(HOST, p, certDir)).toBeNull()
+  })
+
+  test('still rejects a config that has neither a cert nor the ACME challenge shape', () => {
+    const p = join(confDir, 'c.conf')
+    mkdirSync(confDir, { recursive: true })
+    writeFileSync(p, 'server { server_name ' + HOST + '; return 404; }')
+    expect(structuralCheck(HOST, p, certDir)).toMatch(/missing ssl_certificate/)
   })
 
   test('rejects unbalanced braces and wrong server_name', () => {

@@ -252,6 +252,33 @@ describe('CertWorker stale tasks and unbind race', () => {
     expect(getCustomDomainById(db, binding.id)!.cert_status).toBe('deployed')
   })
 
+  test('issuance pre-publishes the ACME-only block before contacting the CA', async () => {
+    const binding = activeBinding()
+    createCertTask(db, { domain_id: binding.id, hostname: HOST, kind: 'issue', bind_version: 1 })
+    const published: string[] = []
+    const stubPublisher = {
+      hasLiveConfig: () => false,
+      publish: async (_h: string, content: string, _c: string) => {
+        published.push(content)
+        return { checked: false, reloaded: false }
+      },
+      remove: async () => ({ checked: false, reloaded: false }),
+    } as unknown as NginxPublisher
+    const executor = new DryRunCertExecutor({ certDir: config.certDir, acmeWebroot: config.acmeWebroot })
+    const worker = new CertWorker(db, config, { executor, publisher: stubPublisher, pollMs: 3600_000 })
+    await worker.drain()
+
+    // Phase 1: pure :80 ACME block (LE must reach the challenge before any
+    // cert exists). Phase 2: the full HTTPS config referencing the cert.
+    expect(published.length).toBe(2)
+    expect(published[0]).toContain('/.well-known/acme-challenge/')
+    expect(published[0]).toContain('server_name ' + HOST + ';')
+    expect(published[0]).not.toContain('ssl_certificate')
+    expect(published[1]).toContain('ssl_certificate')
+    expect(published[1]).toContain('listen 443')
+    expect(getCustomDomainById(db, binding.id)!.cert_status).toBe('deployed')
+  })
+
   test('cleanup removes the acme.sh per-domain state dir (<host>_ecc) as well', async () => {
     const binding = activeBinding()
     // Simulate acme.sh's cert-home layout sitting beside the published dir.

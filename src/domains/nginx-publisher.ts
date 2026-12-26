@@ -85,7 +85,14 @@ export function structuralCheck(hostname: string, confPath: string, certDir: str
   // the guarantee is hostname-scoped layout in the text + host-side existence
   // of the installed cert — not a literal path match against certDir.
   const certLine = text.match(/ssl_certificate\s+(.+);/)
-  if (!certLine) return 'missing ssl_certificate'
+  if (!certLine) {
+    // Issuance pre-stage: the pure :80 ACME block is published BEFORE any
+    // certificate exists (LE validates HTTP-01 against it) — only that exact
+    // shape may omit ssl_certificate.
+    const acmeOnly = text.includes('location ^~ /.well-known/acme-challenge/') && !text.includes('listen 443')
+    if (!acmeOnly) return 'missing ssl_certificate'
+    return null
+  }
   const certPath = certLine[1].trim().replace(/\\/g, '/')
   if (!certPath.endsWith(`/${hostname}/fullchain.pem`)) return `ssl_certificate outside domain cert dir`
   const keyLine = text.match(/ssl_certificate_key\s+(.+);/)
@@ -105,6 +112,8 @@ export class NginxPublisher {
 
   private stagingPath(hostname: string): string { return join(this.opts.confDir, '.staging', `${hostname}.conf`) }
   confPath(hostname: string): string { return join(this.opts.confDir, `${hostname}.conf`) }
+  /** Whether a published config for this hostname is currently live. */
+  hasLiveConfig(hostname: string): boolean { return existsSync(this.confPath(hostname)) }
 
   private async check(hostname: string, confPath: string, certDir: string): Promise<void> {
     const structural = structuralCheck(hostname, confPath, certDir)
