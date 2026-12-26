@@ -180,9 +180,9 @@ select:focus{border-color:rgba(249,115,22,.5);box-shadow:0 0 0 3px var(--fire-di
 .dnote{font-size:12px;color:var(--muted);background:var(--sur);border:1px solid var(--bdr);border-radius:8px;padding:9px 12px;margin-bottom:14px;line-height:1.7}
 
 /* modal */
-.ov{display:none;position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.6);backdrop-filter:blur(5px);align-items:center;justify-content:center;padding:16px}
+.ov{display:none;position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.6);backdrop-filter:blur(5px);overflow-y:auto;padding:16px}
 .ov.show{display:flex}
-.modal{background:#121214;border:1px solid var(--bdr2);border-radius:16px;padding:28px;width:100%;max-width:430px;position:relative}
+.modal{background:#121214;border:1px solid var(--bdr2);border-radius:16px;padding:28px;width:100%;max-width:430px;max-height:calc(100vh - 32px);overflow-y:auto;position:relative;margin:auto}
 .modal h2{font-size:17px;font-weight:660;margin-bottom:4px;letter-spacing:-.2px}
 .modal .mdesc{font-size:13px;color:var(--dim);margin-bottom:22px}
 .x{position:absolute;top:16px;right:18px;background:none;border:none;color:var(--dim);font-size:22px;cursor:pointer;line-height:1}
@@ -377,7 +377,7 @@ input:focus{border-color:rgba(249,115,22,.5);box-shadow:0 0 0 3px var(--fire-dim
 
 <!-- bind custom domain modal -->
 <div class="ov" id="ov-domain">
-  <div class="modal" style="max-width:560px">
+  <div class="modal" style="max-width:min(92vw, 760px)">
     <button class="x" onclick="closeModal('ov-domain')">×</button>
     <div id="domain-step-form">
       <h2>${D.modal.domainAddTitle}</h2>
