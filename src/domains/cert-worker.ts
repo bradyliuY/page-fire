@@ -19,22 +19,36 @@ import type { Config } from '../config.js'
 import {
   nextDueCertTask, listRunningCertTasks, updateCertTask,
   getCustomDomainById, updateCustomDomain, createCertTask, hasOpenCertTask,
-  deleteCustomDomainRow, listDomainsDueForRenewal, type CertTaskRow, type CustomDomainRow,
+  deleteCustomDomainRow, listDomainsDueForRenewal, listPendingDomainsDueForCheck,
+  type CertTaskRow, type CustomDomainRow,
 } from '../db/repo.js'
 import { renderDomainConf, renderHttpConf } from './nginx-template.js'
 import { NginxPublisher } from './nginx-publisher.js'
 import { DryRunCertExecutor, AcmeCertExecutor } from './cert-executor.js'
 import type { CertExecutor as CertExecutorType } from './cert-executor.js'
+import { checkBinding } from './service.js'
+import { defaultDnsAdapter, type DnsAdapter } from './dns.js'
 import { MAX_TASK_ATTEMPTS, RETRY_BACKOFF_MS } from './service.js'
 import { rmSync } from 'fs'
 import { join } from 'path'
 
 export { MAX_TASK_ATTEMPTS, RETRY_BACKOFF_MS }
 
+/**
+ * Auto-verify pass: pending bindings whose DNS (CNAME + TXT) the user has
+ * added are detected and moved forward WITHOUT the user clicking anything —
+ * the "no next step" end state. Re-checked at most once per binding per
+ * AUTO_CHECK_INTERVAL_MS (checkBinding refreshes updated_at, which is the
+ * throttle), so DNS query volume stays tiny.
+ */
+export const AUTO_CHECK_INTERVAL_MS = 5 * 60_000
+
 export interface CertWorkerDeps {
   executor: CertExecutorType
   publisher: NginxPublisher
   pollMs?: number
+  /** Injectable DNS adapter for the auto-verify pass (tests). */
+  checkDns?: DnsAdapter
   /** Injectable clock for tests. */
   now?: () => number
 }
@@ -104,6 +118,7 @@ export class CertWorker {
     this.busy = true
     try {
       this.scanRenewals()
+      await this.scanPendingVerifications()
       const task = nextDueCertTask(this.db, this.now())
       if (task) await this.runTask(task)
     } catch (err) {
@@ -140,6 +155,27 @@ export class CertWorker {
       // An already-expired cert keeps its 'expired' badge while renewal work
       // is queued — the badge flips back to deployed only when renewal lands.
       if (!expired) updateCustomDomain(this.db, binding.id, { cert_status: 'renewing' })
+    }
+  }
+
+  /** Pending bindings: auto-run the ownership/DNS check so users never have
+   *  to click "re-check" — adding the DNS records is the only required act.
+   *  checkBinding itself enqueues issuance when everything passes. */
+  private async scanPendingVerifications(): Promise<void> {
+    const due = listPendingDomainsDueForCheck(this.db, this.now(), AUTO_CHECK_INTERVAL_MS)
+    if (!due.length) return
+    const dns = this.deps.checkDns ?? defaultDnsAdapter()
+    for (const b of due) {
+      try {
+        await checkBinding(this.db, this.config, b.id, b.user_id, dns)
+      } catch (err) {
+        // Per-binding check failures (e.g. verification expired) are already
+        // recorded by checkBinding's own state updates; never kill the tick.
+        console.error(`[cert-worker] auto-check failed for ${b.hostname}:`, err instanceof Error ? err.message : err)
+      }
+      // Throttle the NEXT auto-check regardless of outcome (checkBinding also
+      // bumps updated_at for the UI, but last_check_at is the auto-check clock).
+      updateCustomDomain(this.db, b.id, { last_check_at: this.now() })
     }
   }
 

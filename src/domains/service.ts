@@ -86,6 +86,9 @@ export function createBinding(
     deployment_id: deployment.id,
     did: deployment.did,
     verification_token_hash: hashVerificationSecret(secret),
+    // Plaintext kept so the console can always show "add this TXT record"
+    // while pending; cleared the moment ownership is proven.
+    verification_token: secret,
     verification_expires_at: Date.now() + VERIFICATION_TTL_MS,
   })
   return {
@@ -106,6 +109,7 @@ export function rotateVerification(db: Database.Database, binding: CustomDomainR
   const expiresAt = Date.now() + VERIFICATION_TTL_MS
   updateCustomDomain(db, binding.id, {
     verification_token_hash: hashVerificationSecret(secret),
+    verification_token: secret,
     verification_expires_at: expiresAt,
   })
   return {
@@ -165,6 +169,8 @@ export async function checkBinding(
   if (txt.ok && binding.status === 'pending') {
     updates.status = 'verified'
     updates.verified_at = Date.now()
+    // Ownership proven — the plaintext value's job is done.
+    updates.verification_token = null
   }
   updateCustomDomain(db, binding.id, updates)
 
@@ -236,6 +242,7 @@ export function unbindBindingRow(db: Database.Database, binding: CustomDomainRow
   updateCustomDomain(db, binding.id, {
     status: 'unbinding',
     verification_token_hash: null,
+    verification_token: null,
     verification_expires_at: null,
     last_error_code: null,
     last_error: null,

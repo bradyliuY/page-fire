@@ -367,7 +367,8 @@ export const zh = {
       titleRetry: '重试签发',
       titleUnbind: '解绑',
       titleRotate: '继续设置：重新获取 DNS 记录值',
-      pendingHint: '待验证：到你的 DNS 服务商添加 CNAME + TXT 记录（点 🔑 重新获取值），然后点 ⟳ 重新检测',
+      pendingHint: '到你的 DNS 服务商添加下面两条记录；保存后系统会自动检测并通过、签发证书（约几分钟），无需任何手动操作。急的话点右侧 ⟳ 立即检测。',
+      titleCopyRecord: '复制记录值',
       // 状态文案
       bindMap: { pending: '待验证', verified: '已验证', active: '已启用', unbinding: '解绑中' },
       dnsMap: { pending: '待配置', checking: '检查中', ok: '正常', error: '异常' },
@@ -438,7 +439,7 @@ export const zh = {
       domainRecordsTitle: '请到你的 DNS 服务商添加以下记录',
       domainRecordsNote: '添加后点击「检测」。验证与解析都通过后会自动申请并部署证书（通常几分钟内），无需手工上传任何证书文件。',
       domainStep1: '到你的 DNS 服务商（如阿里云、腾讯云、Cloudflare）添加上面两条记录：记录类型和主机记录照抄，记录值用「复制」按钮粘贴。',
-      domainStep2: '记录保存后等解析生效（通常 1-2 分钟），回到列表点击该域名行的 ⟳「重新检测」。',
+      domainStep2: '记录保存后等解析生效（通常 1-2 分钟）。系统会自动检测并通过、签发证书，无需手动操作；也可以回到列表点 ⟳「重新检测」立即触发。',
       domainStep3: '检测通过后自动签发证书，几分钟内即可用 https 访问。TXT 验证值只显示一次，丢了随时点列表行的 🔑 重新获取。',
       domainRowType: '类型',
       domainRowName: '名称',

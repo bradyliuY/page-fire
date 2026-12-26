@@ -88,6 +88,8 @@ CREATE TABLE IF NOT EXISTS custom_domains (
   deployment_id             TEXT NOT NULL,
   did                       TEXT NOT NULL,
   verification_token_hash   TEXT,
+  verification_token        TEXT,
+  last_check_at             INTEGER,
   verification_expires_at   INTEGER,
   verified_at               INTEGER,
   bind_version              INTEGER NOT NULL DEFAULT 1,

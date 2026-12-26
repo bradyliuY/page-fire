@@ -277,7 +277,13 @@ export interface CustomDomainRow {
   deployment_id: string
   did: string
   verification_token_hash: string | null
+  // Plaintext verification value — kept ONLY while the binding is pending so
+  // the console can always show "add this TXT record". Cleared once verified.
+  // Safe to store: the value proves "this DNS zone contains it", it never
+  // authenticates a user, and it is useless without control of the zone.
+  verification_token: string | null
   verification_expires_at: number | null
+  last_check_at: number | null
   verified_at: number | null
   bind_version: number
   status: string            // pending | verified | active | unbinding
@@ -301,6 +307,7 @@ export function createCustomDomain(db: Database.Database, fields: {
   deployment_id: string
   did: string
   verification_token_hash: string
+  verification_token: string
   verification_expires_at: number
 }): CustomDomainRow {
   const id = randomUUID()
@@ -310,22 +317,35 @@ export function createCustomDomain(db: Database.Database, fields: {
     user_id: fields.user_id, token_id: fields.token_id,
     deployment_id: fields.deployment_id, did: fields.did,
     verification_token_hash: fields.verification_token_hash,
+    verification_token: fields.verification_token,
     verification_expires_at: fields.verification_expires_at,
     verified_at: null, bind_version: 1,
     status: 'pending', dns_status: 'pending', dns_error_code: null,
     cert_status: 'none', certificate_ref: null, cert_expires_at: null, cert_renewed_at: null,
-    last_error_code: null, last_error: null, retry_at: null,
+    last_error_code: null, last_error: null, retry_at: null, last_check_at: null,
     created_at: now, updated_at: now,
   }
   db.prepare(`INSERT INTO custom_domains
-    (id,hostname,user_id,token_id,deployment_id,did,verification_token_hash,verification_expires_at,verified_at,bind_version,status,dns_status,dns_error_code,cert_status,certificate_ref,cert_expires_at,cert_renewed_at,last_error_code,last_error,retry_at,created_at,updated_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    (id,hostname,user_id,token_id,deployment_id,did,verification_token_hash,verification_token,verification_expires_at,verified_at,bind_version,status,dns_status,dns_error_code,cert_status,certificate_ref,cert_expires_at,cert_renewed_at,last_error_code,last_error,retry_at,created_at,updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .run(row.id, row.hostname, row.user_id, row.token_id, row.deployment_id, row.did,
-      row.verification_token_hash, row.verification_expires_at, row.verified_at, row.bind_version,
+      row.verification_token_hash, row.verification_token, row.verification_expires_at, row.verified_at, row.bind_version,
       row.status, row.dns_status, row.dns_error_code, row.cert_status,
       row.certificate_ref, row.cert_expires_at, row.cert_renewed_at,
       row.last_error_code, row.last_error, row.retry_at, row.created_at, row.updated_at)
   return row
+}
+
+/** Pending bindings due for an automatic DNS re-check (worker-side auto-detect).
+ *  last_check_at NULL = never auto-checked → immediately due (so a freshly
+ *  created binding whose DNS was pre-configured is detected on the first tick). */
+export function listPendingDomainsDueForCheck(db: Database.Database, now: number, minIntervalMs: number): CustomDomainRow[] {
+  return db.prepare(`SELECT * FROM custom_domains
+    WHERE status = 'pending'
+      AND verification_expires_at IS NOT NULL AND verification_expires_at > ?
+      AND (last_check_at IS NULL OR last_check_at <= ?)
+    ORDER BY created_at ASC`)
+    .all(now, now - minIntervalMs) as CustomDomainRow[]
 }
 
 export function getCustomDomainById(db: Database.Database, id: string): CustomDomainRow | undefined {
@@ -368,7 +388,8 @@ export function countCustomDomainsByUser(db: Database.Database, userId: string):
 
 export function updateCustomDomain(db: Database.Database, id: string, updates: Partial<Omit<CustomDomainRow, 'id' | 'hostname' | 'created_at'>>): void {
   const allowed = new Set([
-    'verification_token_hash', 'verification_expires_at', 'verified_at', 'bind_version',
+    'verification_token_hash', 'verification_token', 'verification_expires_at', 'verified_at', 'bind_version',
+    'last_check_at',
     'status', 'dns_status', 'dns_error_code', 'cert_status', 'certificate_ref',
     'cert_expires_at', 'cert_renewed_at', 'last_error_code', 'last_error', 'retry_at', 'updated_at',
   ])

@@ -134,6 +134,12 @@ h1{font-size:23px;font-weight:680;letter-spacing:-.5px}
 .step{font-size:12.5px;color:var(--muted);line-height:1.75}
 .step+.step{margin-top:6px}
 .step b{color:var(--fire2);margin-right:6px;font-weight:650}
+.dset{margin-top:8px;border:1px solid var(--bdr);border-radius:9px;padding:9px 11px;display:flex;flex-direction:column;gap:6px;background:rgba(255,255,255,.02);max-width:640px}
+.dset-row{display:flex;align-items:center;gap:8px;font-size:12px;flex-wrap:wrap}
+.dset-row .rt{color:var(--fire2);font-weight:600;width:46px;flex-shrink:0;font-family:'SF Mono',ui-monospace,monospace;font-size:11px}
+.dset-row code{color:var(--muted);font-family:'SF Mono',ui-monospace,monospace;font-size:11.5px;word-break:break-all}
+.dset-row .arr{color:var(--dim)}
+.dset-row .icon-btn{margin-left:auto;flex-shrink:0}
 .phint{font-size:11.5px;color:var(--dim);margin-top:4px;line-height:1.6}
 .dlink{color:inherit;text-decoration:none}
 .dlink:hover{color:var(--fire2);text-decoration:underline}
@@ -549,6 +555,7 @@ async function loadDomains() {
   state.domains = data.domains || []
   state.domainMeta = { enabled: data.enabled, cname_target: data.cname_target, quota: data.quota || null }
   renderDomains()
+  watchDomains()
 }
 
 function domainBadge(label, cls) {
@@ -586,8 +593,19 @@ function renderDomains() {
       ? domainBadge((DOM.siteStateMap && DOM.siteStateMap[b.site_state]) || b.site_state, 'warn') : ''
     const err = domainErrText(b)
     const errLine = err ? '<div style="font-size:11.5px;color:var(--red);margin-top:3px">' + esc(err) + '</div>' : ''
-    // Pending = ownership not proven yet — spell out exactly what is left.
-    const pendingLine = b.status === 'pending' && !err ? '<div class="phint">' + esc(DOM.pendingHint) + '</div>' : ''
+    // Pending = ownership not proven yet. Show the exact records to add —
+    // inline, always visible, copyable — so the user never has to hunt for
+    // "what do I add".
+    let pendingLine = ''
+    if (b.status === 'pending' && b.dns_records) {
+      const r = b.dns_records
+      pendingLine =
+        '<div class="phint">' + esc(DOM.pendingHint) + '</div>' +
+        '<div class="dset">' +
+          '<div class="dset-row"><span class="rt">CNAME</span><code>' + esc(r.cname_record) + '</code><span class="arr">→</span><code>' + esc(r.cname_value) + '</code><button class="icon-btn" data-copy="' + esc(r.cname_value) + '" onclick="copyDataAttr(this)" title="' + esc(DOM.titleCopyRecord) + '">⧉</button></div>' +
+          '<div class="dset-row"><span class="rt">TXT</span><code>' + esc(r.txt_record) + '</code><span class="arr">→</span><code class="mono-wrap">' + esc(r.txt_value) + '</code><button class="icon-btn" data-copy="' + esc(r.txt_value) + '" onclick="copyDataAttr(this)" title="' + esc(DOM.titleCopyRecord) + '">⧉</button></div>' +
+        '</div>'
+    }
     const expiry = b.cert_expires_at ? fmtDate(b.cert_expires_at) : DOM.certNever
     // Custom domain is clickable only once its cert is actually serving (443);
     // the platform source URL is always up, so it stays always clickable.
@@ -855,6 +873,26 @@ function copyTok() { copyText($('r-token').textContent, () => toast(_t.copied), 
 
 // DNS-record copy buttons in the bind dialog (CNAME / TXT values).
 function copyDomainRecord(elId) { copyText($(elId).textContent, () => toast(_t.copied), () => toast(_t.copyFail)) }
+
+// Copy from a data-copy attribute (inline record rows).
+function copyDataAttr(btn) { copyText(btn.dataset.copy, () => toast(_t.copied), () => toast(_t.copyFail)) }
+
+// Auto-refresh while anything is in flight (pending verification / cert being
+// issued) so states move on their own — the user never wonders "what now".
+let watchTimer = null
+let watchRounds = 0
+function needsWatch(ds) {
+  return ds.some(b => b.status === 'pending' || b.cert_status === 'queued' || b.cert_status === 'issuing')
+}
+function watchDomains() {
+  if (!needsWatch(state.domains)) { watchRounds = 0; return }
+  if (watchTimer || watchRounds >= 60) return // stop after ~20 min of no change
+  watchTimer = setTimeout(() => {
+    watchTimer = null
+    watchRounds++
+    loadDomains()
+  }, 20000)
+}
 
 let spaceEditId = null
 function openSpaceEdit(btn) {

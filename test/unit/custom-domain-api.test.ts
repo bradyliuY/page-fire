@@ -27,10 +27,11 @@ vi.mock('../../src/domains/dns.js', async (importOriginal) => {
 
 import { handleApiRequest } from '../../src/http/api.js'
 import { config } from '../../src/config.js'
-import { createToken, createUser, createDeployment, getCustomDomainByHostname, getCustomDomainById, hasOpenCertTask, listCertTasksForDomain } from '../../src/db/repo.js'
+import { createToken, createUser, createDeployment, getCustomDomainByHostname, getCustomDomainById, hasOpenCertTask, listCertTasksForDomain, createSession } from '../../src/db/repo.js'
 import { generateTokenSecret, hashToken } from '../../src/auth.js'
 import { encryptToken } from '../../src/core/token-enc.js'
-import { createSession } from '../../src/db/repo.js'
+import { checkBinding } from '../../src/domains/service.js'
+import { defaultDnsAdapter } from '../../src/domains/dns.js'
 
 const PLATFORM = 'pagefire.platform.example'
 const HOSTNAME = 'site.customer.example'
@@ -202,6 +203,26 @@ describe('cross-user isolation', () => {
     // site_url lets the console link the bound hostname back to its source
     // site (deployments carry the full platform domain).
     expect(aList.json.domains[0].site_url).toBe('https://alicesite-alice12345.' + PLATFORM)
+    // Pending bindings always surface the exact records to add — the "what
+    // do I add" answer must never require re-opening a modal.
+    const rec = aList.json.domains[0].dns_records
+    expect(rec.cname_record).toBe(HOSTNAME)
+    expect(rec.cname_value).toBe('connect.platform.example')
+    expect(rec.txt_record).toBe('_pagefire-verification.' + HOSTNAME)
+    expect(rec.txt_value).toMatch(/^pagefire-verify=/)
+  })
+
+  test('verified bindings no longer expose the plaintext verification value', async () => {
+    const created = await createBinding(userA)
+    const id = created.json.id
+    // Prove ownership through the real check path (module-mocked DNS adapter).
+    dnsState.cname[HOSTNAME] = ['connect.platform.example']
+    dnsState.a[HOSTNAME] = ['203.0.113.7']
+    dnsState.txt[created.json.dns.txt_record] = [[created.json.dns.txt_value]]
+    await checkBinding(db, cfg, id, userA, defaultDnsAdapter())
+    const list = await api('GET', '/api/domains', userA)
+    expect(list.json.domains[0].status).toBe('verified')
+    expect(list.json.domains[0].dns_records).toBeNull()
   })
 
   test('another user cannot check, rotate, retry, or unbind a binding', async () => {

@@ -19,6 +19,7 @@ import {
 } from '../db/repo.js'
 import { deleteDeploymentFiles } from '../core/deploy.js'
 import { validateCustomSpaceId, ValidationError, vanitySpaceIdFromUsername } from '../core/validate.js'
+import { verificationTxtName, verificationTxtValue } from '../core/custom-domain.js'
 import { DEFAULT_QUOTA_DEPLOYMENTS, DEFAULT_QUOTA_BYTES } from '../core/quota.js'
 import { SECURITY_HEADERS } from './headers.js'
 import { resolveBaseDomain } from './base-domain.js'
@@ -401,7 +402,7 @@ export async function handleApiRequest(
   if (method === 'GET' && url === '/api/domains') {
     const user = currentUser(req, db)
     if (!user) { json(res, 401, { error: '未登录' }); return true }
-    const bindings = listCustomDomainsByUser(db, user.id).map(b => serializeBinding(db, b))
+    const bindings = listCustomDomainsByUser(db, user.id).map(b => serializeBinding(db, config, b))
     json(res, 200, {
       domains: bindings,
       enabled: config.customDomainsEnabled,
@@ -725,7 +726,7 @@ function domainErrorStatus(code: string): number {
  * Site availability problems (expired deployment / disabled key) surface as
  * `site_state` so the dashboard can explain why routing is denied.
  */
-function serializeBinding(db: Database.Database, b: CustomDomainRow) {
+function serializeBinding(db: Database.Database, config: Config, b: CustomDomainRow) {
   const site = getDeploymentById(db, b.deployment_id)
   let siteState = 'ok'
   if (!site) siteState = 'deleted'
@@ -734,12 +735,23 @@ function serializeBinding(db: Database.Database, b: CustomDomainRow) {
     if (!token || token.status !== 'active') siteState = 'key_disabled'
     else if (!site.pinned && site.expires_at && site.expires_at <= Date.now()) siteState = 'expired'
   }
+  // While pending, always show exactly which DNS records to add (the mature
+  // products' pattern: records stay visible until ownership is proven).
+  const dnsRecords = b.status === 'pending' && b.verification_token
+    ? {
+        cname_record: b.hostname,
+        cname_value: config.customDomainTarget,
+        txt_record: verificationTxtName(b.hostname),
+        txt_value: verificationTxtValue(b.verification_token),
+      }
+    : null
   return {
     id: b.id,
     hostname: b.hostname,
     did: b.did,
     title: site?.title ?? null,
     site_url: site?.domain ? 'https://' + site.domain : null,
+    dns_records: dnsRecords,
     status: b.status,
     dns_status: b.dns_status,
     dns_error_code: b.dns_error_code,

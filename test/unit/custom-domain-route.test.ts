@@ -46,7 +46,8 @@ beforeEach(() => {
   const b = createCustomDomain(db, {
     hostname: CUSTOM, user_id: userId, token_id: tokenId,
     deployment_id: deploymentId, did: 'mysite',
-    verification_token_hash: 'v'.repeat(64), verification_expires_at: Date.now() + 3600_000,
+    verification_token_hash: 'v'.repeat(64), verification_token: 'rawsecret',
+    verification_expires_at: Date.now() + 3600_000,
   })
   bindingId = b.id
   updateCustomDomain(db, bindingId, { status: 'active', verified_at: Date.now() })

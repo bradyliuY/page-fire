@@ -5,9 +5,12 @@ import { join } from 'path'
 import { openDb } from '../../src/db/migrate.js'
 import type Database from 'better-sqlite3'
 import { createToken, createUser, createDeployment, createCustomDomain, getCustomDomainById, updateCustomDomain, createCertTask, getCertTaskById, updateCertTask } from '../../src/db/repo.js'
-import { CertWorker, buildExecutorFromConfig, MAX_TASK_ATTEMPTS } from '../../src/domains/cert-worker.js'
+import { CertWorker, buildExecutorFromConfig, MAX_TASK_ATTEMPTS, AUTO_CHECK_INTERVAL_MS } from '../../src/domains/cert-worker.js'
 import { DryRunCertExecutor } from '../../src/domains/cert-executor.js'
 import { NginxPublisher } from '../../src/domains/nginx-publisher.js'
+import { hashVerificationSecret } from '../../src/domains/dns.js'
+import { verificationTxtName, verificationTxtValue } from '../../src/core/custom-domain.js'
+import { hasOpenCertTask } from '../../src/db/repo.js'
 import type { Config } from '../../src/config.js'
 
 const HOST = 'site.customer.example'
@@ -58,7 +61,8 @@ function activeBinding() {
   const b = createCustomDomain(db, {
     hostname: HOST, user_id: userId, token_id: tokenId,
     deployment_id: deploymentId, did: 'mysite',
-    verification_token_hash: 'v'.repeat(64), verification_expires_at: Date.now() + 3600_000,
+    verification_token_hash: 'v'.repeat(64), verification_token: 'rawsecret',
+    verification_expires_at: Date.now() + 3600_000,
   })
   updateCustomDomain(db, b.id, { status: 'verified' })
   return b
@@ -292,6 +296,61 @@ describe('CertWorker stale tasks and unbind race', () => {
     expect(getCustomDomainById(db, binding.id)).toBeUndefined()
     expect(existsSync(join(config.certDir, HOST))).toBe(false)
     expect(existsSync(join(config.certDir, HOST + '_ecc'))).toBe(false)
+  })
+})
+
+describe('CertWorker auto-verification', () => {
+  test('pending binding with DNS in place: verified + issuance queued, no user action', async () => {
+    // A brand-new binding stays pending (no manual verify step).
+    const b = createCustomDomain(db, {
+      hostname: HOST, user_id: userId, token_id: tokenId,
+      deployment_id: deploymentId, did: 'mysite',
+      verification_token_hash: hashVerificationSecret('rawsecret'), verification_token: 'rawsecret',
+      verification_expires_at: Date.now() + 3600_000,
+    })
+    const dns = {
+      resolveTxt: async (name: string) => name === verificationTxtName(HOST) ? [[verificationTxtValue('rawsecret')]] : [],
+      resolveCname: async () => ['connect.platform.example'],
+      resolve4: async () => ['203.0.113.7'],
+      resolve6: async () => [],
+    }
+    const executor = new DryRunCertExecutor({ certDir: config.certDir, acmeWebroot: config.acmeWebroot })
+    const worker = new CertWorker(db, config, {
+      executor, publisher: new NginxPublisher({ confDir: config.nginxConfDir }), pollMs: 3600_000, checkDns: dns,
+    })
+    // One tick runs the auto-check pass; issuance follows without any user click.
+    await worker.tick()
+
+    // One tick ran the whole journey: auto-verify → queue → issue → deploy.
+    // The user added DNS records and did nothing else.
+    const after = getCustomDomainById(db, b.id)!
+    expect(after.status).toBe('active')
+    expect(after.cert_status).toBe('deployed')
+    expect(after.verification_token).toBeNull() // plaintext cleared once proven
+    expect(hasOpenCertTask(db, b.id)).toBe(false) // issue task already done
+  })
+
+  test('expired verification or wrong DNS: binding stays pending, no issuance', async () => {
+    const b = createCustomDomain(db, {
+      hostname: HOST, user_id: userId, token_id: tokenId,
+      deployment_id: deploymentId, did: 'mysite',
+      verification_token_hash: 'v'.repeat(64), verification_token: 'rawsecret',
+      verification_expires_at: Date.now() - 1000, // already expired
+    })
+    const dns = {
+      resolveTxt: async () => [] as string[][],
+      resolveCname: async () => [] as string[],
+      resolve4: async () => [] as string[],
+      resolve6: async () => [] as string[],
+    }
+    const executor = new DryRunCertExecutor({ certDir: config.certDir, acmeWebroot: config.acmeWebroot })
+    const worker = new CertWorker(db, config, {
+      executor, publisher: new NginxPublisher({ confDir: config.nginxConfDir }), pollMs: 3600_000, checkDns: dns,
+    })
+    await worker.tick()
+    const after = getCustomDomainById(db, b.id)!
+    expect(after.status).toBe('pending') // expired values are never auto-consumed
+    expect(hasOpenCertTask(db, b.id)).toBe(false)
   })
 })
 
