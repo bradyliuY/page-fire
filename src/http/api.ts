@@ -739,6 +739,7 @@ function serializeBinding(db: Database.Database, b: CustomDomainRow) {
     hostname: b.hostname,
     did: b.did,
     title: site?.title ?? null,
+    site_url: site?.domain ? 'https://' + site.domain : null,
     status: b.status,
     dns_status: b.dns_status,
     dns_error_code: b.dns_error_code,

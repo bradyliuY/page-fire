@@ -199,6 +199,9 @@ describe('cross-user isolation', () => {
     const bList = await api('GET', '/api/domains', userB)
     expect(aList.json.domains.length).toBe(1)
     expect(bList.json.domains.length).toBe(0)
+    // site_url lets the console link the bound hostname back to its source
+    // site (deployments carry the full platform domain).
+    expect(aList.json.domains[0].site_url).toBe('https://alicesite-alice12345.' + PLATFORM)
   })
 
   test('another user cannot check, rotate, retry, or unbind a binding', async () => {

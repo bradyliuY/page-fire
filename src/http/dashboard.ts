@@ -123,6 +123,15 @@ h1{font-size:23px;font-weight:680;letter-spacing:-.5px}
 .dact{display:flex;gap:6px;flex-shrink:0}
 
 /* custom domains */
+.site-pick{position:relative}
+.site-list{position:absolute;left:0;right:0;top:calc(100% + 4px);background:var(--sur);border:1px solid var(--bdr);border-radius:10px;max-height:210px;overflow:auto;z-index:5;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.site-item{padding:9px 12px;font-size:13px;cursor:pointer;display:flex;justify-content:space-between;gap:10px;align-items:center;color:var(--txt)}
+.site-item.on,.site-item:hover{background:rgba(128,128,128,.12)}
+.site-item .sid{color:var(--dim);font-family:'SF Mono',ui-monospace,monospace;font-size:11.5px}
+.site-empty{padding:9px 12px;font-size:12.5px;color:var(--dim)}
+.dlink{color:inherit;text-decoration:none}
+.dlink:hover{color:var(--fire2);text-decoration:underline}
+.dlink .lk{font-size:10px;opacity:.55;margin-left:2px}
 .records{border:1px solid var(--bdr);border-radius:10px;overflow:hidden;margin:14px 0}
 .rrow{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--bdr);font-size:12.5px}
 .rrow:last-child{border-bottom:none}
@@ -338,7 +347,10 @@ input:focus{border-color:rgba(249,115,22,.5);box-shadow:0 0 0 3px var(--fire-dim
       <div class="err" id="d-err"></div>
       <div class="field">
         <label>${D.modal.labelDomainSite}</label>
-        <select id="d-site"></select>
+        <div class="site-pick">
+          <input id="d-site" placeholder="${D.modal.phSiteSearch}" autocomplete="off" autocapitalize="off" spellcheck="false" oninput="renderSiteList(this.value)" onfocus="renderSiteList(this.value)" onkeydown="siteKey(event)" onblur="closeSiteListSoon()">
+          <div id="d-site-list" class="site-list" style="display:none"></div>
+        </div>
       </div>
       <div class="field">
         <label>${D.modal.labelDomainHost}</label>
@@ -564,6 +576,14 @@ function renderDomains() {
     const err = domainErrText(b)
     const errLine = err ? '<div style="font-size:11.5px;color:var(--red);margin-top:3px">' + esc(err) + '</div>' : ''
     const expiry = b.cert_expires_at ? fmtDate(b.cert_expires_at) : DOM.certNever
+    // Custom domain is clickable only once its cert is actually serving (443);
+    // the platform source URL is always up, so it stays always clickable.
+    const hostHtml = b.cert_status === 'deployed'
+      ? '<a class="dlink" href="https://' + esc(b.hostname) + '" target="_blank" rel="noopener noreferrer" title="' + esc(DOM.openCustom) + '">' + esc(b.hostname) + '<span class="lk">↗</span></a>'
+      : esc(b.hostname)
+    const siteHtml = b.site_url
+      ? '<a class="dlink" href="' + esc(b.site_url) + '" target="_blank" rel="noopener noreferrer" title="' + esc(DOM.openSite) + '"><span class="durl">' + esc(b.title || b.did) + '</span><span class="lk">↗</span></a>'
+      : '<span class="durl">' + esc(b.title || b.did) + '</span>'
     const actions =
       '<button class="icon-btn" title="' + esc(DOM.titleCheck) + '" data-id="' + esc(b.id) + '" onclick="checkDomain(this)">⟳</button>' +
       (b.cert_status === 'failed' ? '<button class="icon-btn" title="' + esc(DOM.titleRetry) + '" data-id="' + esc(b.id) + '" onclick="retryDomain(this)">⚡</button>' : '') +
@@ -571,8 +591,8 @@ function renderDomains() {
       (b.status !== 'unbinding' ? '<button class="icon-btn danger" title="' + esc(DOM.titleUnbind) + '" data-id="' + esc(b.id) + '" data-name="' + esc(b.hostname) + '" onclick="unbindDomain(this)">✕</button>' : '')
     return '<div class="drow">' +
       '<div class="dmain">' +
-        '<div class="dtitle" style="font-family:\\'SF Mono\\',ui-monospace,monospace">' + esc(b.hostname) + ' ' + siteBadge + '</div>' +
-        '<span class="durl">' + esc(b.title || b.did) + '</span>' + errLine +
+        '<div class="dtitle" style="font-family:\\'SF Mono\\',ui-monospace,monospace">' + hostHtml + ' ' + siteBadge + '</div>' +
+        siteHtml + errLine +
       '</div>' +
       '<div class="dmeta">' +
         '<div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;max-width:300px">' +
@@ -588,6 +608,8 @@ function renderDomains() {
   el.innerHTML = '<div class="group">' + rows + '</div>'
 }
 
+let sitePick = { sites: [], chosen: null, hover: 0, view: [] }
+
 function openDomainAdd() {
   $('d-err').style.display = 'none'
   // Populate the site picker from the deployments already loaded.
@@ -599,19 +621,61 @@ function openDomainAdd() {
     seen[d.did] = true
     sites.push({ did: d.did, title: d.title || d.did })
   }
-  const sel = $('d-site')
+  sitePick = { sites, chosen: null, hover: 0, view: [] }
+  const inp = $('d-site')
+  inp.value = ''
+  inp.disabled = !sites.length
+  $('d-btn').disabled = !sites.length
   if (!sites.length) {
-    sel.innerHTML = '<option value="">—</option>'
     $('d-err').textContent = _t.deployPlayground
     $('d-err').style.display = ''
-  } else {
-    sel.innerHTML = sites.map(s => '<option value="' + esc(s.did) + '">' + esc(s.title) + ' (' + esc(s.did) + ')</option>').join('')
   }
   $('d-host').value = ''
   $('domain-step-form').style.display = ''
   $('domain-step-records').style.display = 'none'
   $('ov-domain').classList.add('show')
-  setTimeout(() => $('d-host').focus(), 50)
+  setTimeout(() => inp.focus(), 50)
+}
+
+// Fuzzy site picker: substring match on title AND did, case-insensitive.
+// Keyboard: ↑↓ to move, Enter to pick, Escape to dismiss.
+function renderSiteList(q) {
+  const list = $('d-site-list')
+  const s = (q || '').trim().toLowerCase()
+  sitePick.view = sitePick.sites.filter(x => !s || x.title.toLowerCase().includes(s) || x.did.toLowerCase().includes(s))
+  sitePick.hover = 0
+  list.innerHTML = sitePick.view.length
+    ? sitePick.view.map((x, i) =>
+        '<div class="site-item' + (i === 0 ? ' on' : '') + '" onmousedown="pickSite(' + i + ');return false">' +
+        '<span>' + esc(x.title) + '</span><span class="sid">' + esc(x.did) + '</span></div>').join('')
+    : '<div class="site-empty">' + esc(DOM.siteNoMatch) + '</div>'
+  list.style.display = ''
+}
+
+function pickSite(i) {
+  const x = sitePick.view[i]
+  if (!x) return
+  sitePick.chosen = x.did
+  $('d-site').value = x.title + ' (' + x.did + ')'
+  $('d-site-list').style.display = 'none'
+  $('d-host').focus()
+}
+
+function closeSiteListSoon() { setTimeout(() => { $('d-site-list').style.display = 'none' }, 150) }
+
+function siteKey(e) {
+  const list = $('d-site-list')
+  if (list.style.display === 'none') {
+    if (e.key === 'ArrowDown' || e.key === 'Enter') { renderSiteList($('d-site').value); e.preventDefault() }
+    return
+  }
+  if (e.key === 'Escape') { list.style.display = 'none'; return }
+  if (!sitePick.view.length) return
+  if (e.key === 'ArrowDown') { sitePick.hover = Math.min(sitePick.hover + 1, sitePick.view.length - 1); e.preventDefault() }
+  else if (e.key === 'ArrowUp') { sitePick.hover = Math.max(sitePick.hover - 1, 0); e.preventDefault() }
+  else if (e.key === 'Enter') { pickSite(sitePick.hover); e.preventDefault(); return }
+  else return
+  list.querySelectorAll('.site-item').forEach((el, i) => el.classList.toggle('on', i === sitePick.hover))
 }
 
 function showDomainRecords(d) {
@@ -628,9 +692,9 @@ function finishDomainAdd() { closeModal('ov-domain'); loadDomains() }
 
 async function addDomain() {
   const err = $('d-err'); err.style.display = 'none'
-  const did = $('d-site').value
+  const did = sitePick.chosen
   const hostname = $('d-host').value.trim()
-  if (!did) { err.textContent = _t.deployPlayground; err.style.display = ''; return }
+  if (!did) { err.textContent = DOM.sitePickNeeded; err.style.display = ''; return }
   if (!hostname) return
   const btn = $('d-btn'); btn.disabled = true; btn.textContent = ${JSON.stringify(D.modal.btnDomainAdding)}
   try {
