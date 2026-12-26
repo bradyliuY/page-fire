@@ -369,6 +369,7 @@ export const zh = {
       titleRotate: '继续设置：重新获取 DNS 记录值',
       pendingHint: 'DNS 记录还没配置好 —— 点「查看 DNS 设置」逐字段复制到你的服务商；系统每 5 分钟自动检测，通过即自动签发，无需反复操作。',
       viewDnsSetup: '查看 DNS 设置',
+      alreadyVerified: '这个域名已通过验证（自动检测已生效），无需再配置 —— 列表已刷新',
       lastCheck: '上次自动检测：{t} · 每 5 分钟自动重试',
       stepPropagating: '未检测到 —— 若刚添加，DNS 缓存可能需要几分钟生效；系统会持续自动重试，请勿重复修改记录',
       titleCopyRecord: '复制记录值',

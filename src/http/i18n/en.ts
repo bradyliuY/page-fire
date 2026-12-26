@@ -371,6 +371,7 @@ export const en: Translations = {
       titleRotate: 'Continue setup: re-fetch DNS records',
       pendingHint: 'DNS records are not set up yet — click "View DNS setup" to copy each field to your provider; the system auto-checks every 5 minutes and issues once both pass.',
       viewDnsSetup: 'View DNS setup',
+      alreadyVerified: 'This domain already passed verification (auto-check took effect) — no setup needed; the list has been refreshed',
       lastCheck: 'Last auto-check: {t} · retries every 5 minutes',
       stepPropagating: 'Not detected — if you just added it, DNS caching may take a few minutes; the system keeps retrying automatically, so don\'t re-edit the record',
       titleCopyRecord: 'Copy record value',

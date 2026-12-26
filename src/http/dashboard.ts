@@ -855,9 +855,14 @@ function showDomainRecords(d) {
 }
 
 // Re-open the setup dialog for a pending binding straight from the list row.
+// The row may be stale (auto-check advances bindings every 5 min) — if the
+// binding already moved on, say so and refresh instead of doing nothing.
 function openDomainSetup(btn) {
   const b = state.domains.find(x => x.id === btn.dataset.id)
-  if (!b || !b.dns_records) return
+  if (!b) { toast(_t.opFail, true); loadDomains(); return }
+  if (b.status !== 'pending' || !b.dns_records) {
+    toast(_t.alreadyVerified, true); loadDomains(); return
+  }
   showDomainRecords(Object.assign({ id: b.id, hostname: b.hostname }, b.dns_records))
 }
 
