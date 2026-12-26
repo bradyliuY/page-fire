@@ -13,6 +13,7 @@ export function renderHome(baseDomain: string, requireInvite = false, lang: 'zh'
     errorNetwork: T.modal.errorNetwork,
     btnCopy: T.modal.btnCopy,
     btnCopied: T.modal.btnCopied,
+    copyFail: T.modal.copyFail,
     spaceLabel: T.modal.spaceLabel,
     say: T.scenes.say,
     run: T.scenes.run,
@@ -326,10 +327,10 @@ footer{border-top:1px solid var(--bdr);padding:22px 0}
       <div class="qb">
         <p>${T.qs.step2p}</p>
         <div class="ctabs">
-          <button class="ctab on" onclick="qpick('claude')">Claude Desktop / Code</button>
-          <button class="ctab" onclick="qpick('cursor')">Cursor</button>
-          <button class="ctab" onclick="qpick('codex')">OpenAI Codex</button>
-          <button class="ctab" onclick="qpick('other')">${T.qs.tabOther}</button>
+          <button class="ctab on" onclick="qpick('claude',this)">Claude Desktop / Code</button>
+          <button class="ctab" onclick="qpick('cursor',this)">Cursor</button>
+          <button class="ctab" onclick="qpick('codex',this)">OpenAI Codex</button>
+          <button class="ctab" onclick="qpick('other',this)">${T.qs.tabOther}</button>
         </div>
         <div class="cpane on" id="qp-claude">
           <p><b>${T.qs.claude.m1title}</b><br>${T.qs.claude.m1desc}</p>
@@ -405,10 +406,10 @@ ${lang === 'en' ? 'Protocol' : '协议'}：MCP 2025-03-26 (Streamable HTTP)</cod
       <div class="qb">
         <p>${T.qs.step3p}</p>
         <div class="ctabs" id="dp-tabs">
-          <button class="dtab on" onclick="dpick('claude')">Claude Desktop / Code</button>
-          <button class="dtab" onclick="dpick('cursor')">Cursor</button>
-          <button class="dtab" onclick="dpick('codex')">OpenAI Codex</button>
-          <button class="dtab" onclick="dpick('other')">${T.qs.tabOther}</button>
+          <button class="dtab on" onclick="dpick('claude',this)">Claude Desktop / Code</button>
+          <button class="dtab" onclick="dpick('cursor',this)">Cursor</button>
+          <button class="dtab" onclick="dpick('codex',this)">OpenAI Codex</button>
+          <button class="dtab" onclick="dpick('other',this)">${T.qs.tabOther}</button>
         </div>
         <div class="dpane on" id="dp-claude">
           <code>${T.qs.deploy.claude.cmd}</code>
@@ -510,7 +511,7 @@ pagefire list                       # ${lang === 'en' ? 'list all deployments' :
     <div style="font-size:13px;color:var(--dim);margin-bottom:16px">${T.modal.successSub}</div>
     <div style="position:relative">
       <code id="ok-token" style="display:block;background:#0a0a0b;border:1px solid var(--bdr);border-radius:9px;padding:12px 46px 12px 14px;font-size:12px;color:var(--fire2);word-break:break-all;text-align:left;line-height:1.6"></code>
-      <button onclick="copyToken()" title="${T.modal.btnCopy}"
+      <button onclick="copyToken(this)" title="${T.modal.btnCopy}"
         style="position:absolute;right:9px;top:9px;background:var(--sur2);border:1px solid var(--bdr);border-radius:7px;padding:5px 9px;color:var(--muted);cursor:pointer;font-size:12px">${T.modal.btnCopy}</button>
     </div>
     <div id="ok-space" style="font-size:12px;color:var(--dim);margin:10px 0 18px"></div>
@@ -630,23 +631,44 @@ async function submitAuth(e) {
   } catch { errEl.textContent = _t.errorNetwork; errEl.style.display = '' }
   btn.disabled = false; btn.textContent = curTab === 'register' ? _t.btnCreate : _t.btnLogin
 }
-function copyToken() {
+function copyToken(btn) {
   const t = document.getElementById('ok-token').textContent
-  navigator.clipboard.writeText(t).then(() => {
-    const b = event.target; b.textContent = _t.btnCopied; setTimeout(() => b.textContent = _t.btnCopy, 1500)
+  copyText(t, () => {
+    btn.textContent = _t.btnCopied; setTimeout(() => btn.textContent = _t.btnCopy, 1500)
+  }, () => {
+    const orig = btn.style.color
+    btn.textContent = _t.copyFail; btn.style.color = '#f87171'
+    setTimeout(() => { btn.textContent = _t.btnCopy; btn.style.color = orig }, 1800)
+    const r = document.createRange(); r.selectNodeContents(document.getElementById('ok-token'))
+    const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r)
   })
 }
+function copyText(t, ok, fail) {
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(t).then(ok, () => copyFallback(t, ok, fail))
+  } else copyFallback(t, ok, fail)
+}
+function copyFallback(t, ok, fail) {
+  const ta = document.createElement('textarea')
+  ta.value = t
+  ta.style.cssText = 'position:fixed;left:-999px;top:0;opacity:0'
+  document.body.appendChild(ta); ta.focus(); ta.select()
+  let copied = false
+  try { copied = document.execCommand('copy') } catch {}
+  ta.remove()
+  copied ? ok() : fail()
+}
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAuth() })
-function qpick(id) {
+function qpick(id, el) {
   document.querySelectorAll('.ctab').forEach(t => t.classList.remove('on'))
   document.querySelectorAll('.cpane').forEach(p => p.classList.remove('on'))
-  event.currentTarget.classList.add('on')
+  el.classList.add('on')
   document.getElementById('qp-' + id).classList.add('on')
 }
-function dpick(id) {
+function dpick(id, el) {
   document.querySelectorAll('.dtab').forEach(t => t.classList.remove('on'))
   document.querySelectorAll('.dpane').forEach(p => p.classList.remove('on'))
-  event.currentTarget.classList.add('on')
+  el.classList.add('on')
   document.getElementById('dp-' + id).classList.add('on')
 }
 </script>

@@ -129,6 +129,7 @@ export const zh = {
     successSub: '这是你的第一个 API Key，仅显示一次',
     btnCopy: '复制',
     btnCopied: '已复制',
+    copyFail: '复制失败',
     spaceLabel: '子域名空间：',
     btnDashboard: '进入控制台 →',
   },
@@ -387,6 +388,7 @@ export const zh = {
     _t: {
       copied: '已复制到剪贴板',
       linkCopied: '链接已复制',
+      copyFail: '复制失败',
       pinSet: '已设为永久',
       pinUnset: '已取消永久',
       deleted: '已删除',

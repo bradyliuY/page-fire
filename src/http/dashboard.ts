@@ -328,7 +328,7 @@ async function init() {
     state.me = me
     $('uname').textContent = me.username
     $('ov-sub').textContent = _t.statEmpty.replace ? _t.statEmpty : ''
-    $('ov-sub').textContent = '${D.overview.subGreet}'.replace('{user}', me.username)
+    $('ov-sub').textContent = ${JSON.stringify(D.overview.subGreet)}.replace('{user}', me.username)
     $('ac-user').textContent = me.username
     $('ac-since').textContent = me.created_at ? fmtDate(me.created_at) : _t.statEmpty
   } catch { return }
@@ -410,19 +410,19 @@ async function loadDeployments() {
         (d.access === 'password' ? '<span class="bdg lock">${D.deploy.badgeLock}</span>' : '') +
         (d.pinned ? '<span class="bdg pin">${D.deploy.badgePin}</span>' : '') +
         (d.spa ? '<span class="bdg">SPA</span>' : '')
-      const life = d.pinned ? '${D.deploy.lifeForever}' : (d.expires_at ? '${D.deploy.lifeUntil}'.replace('{date}', fmtDate(d.expires_at)) : _t.statEmpty)
+      const life = d.pinned ? ${JSON.stringify(D.deploy.lifeForever)} : (d.expires_at ? ${JSON.stringify(D.deploy.lifeUntil)}.replace('{date}', fmtDate(d.expires_at)) : _t.statEmpty)
       return '<div class="drow">' +
         '<div class="dmain">' +
           '<div class="dtitle">' + esc(d.title || d.did) + ' ' + badges + '</div>' +
           '<a class="durl" href="' + d.url + '" target="_blank" rel="noopener">' + esc(d.url.replace('https://','').replace(/\\/$/,'')) + '</a>' +
         '</div>' +
         '<div class="dmeta">' +
-          '<div><div class="dmv">' + fmtSize(d.size_bytes) + '</div><div class="dml">' + '${D.deploy.fileCount}'.replace('{n}', d.file_count) + '</div></div>' +
+          '<div><div class="dmv">' + fmtSize(d.size_bytes) + '</div><div class="dml">' + ${JSON.stringify(D.deploy.fileCount)}.replace('{n}', d.file_count) + '</div></div>' +
           '<div><div class="dmv">' + fmtDateTime(d.created_at) + '</div><div class="dml">' + life + '</div></div>' +
         '</div>' +
         '<div class="dact">' +
           '<button class="icon-btn" title="${D.deploy.titleCopy}" data-url="' + d.url + '" onclick="copyUrl(this)">⧉</button>' +
-          '<button class="icon-btn" title="' + (d.pinned ? '${D.deploy.titleUnpin}' : '${D.deploy.titlePin}') + '" data-did="' + d.did + '" data-pin="' + (d.pinned ? '0' : '1') + '" onclick="togglePin(this)">📌</button>' +
+          '<button class="icon-btn" title="' + (d.pinned ? ${JSON.stringify(D.deploy.titleUnpin)} : ${JSON.stringify(D.deploy.titlePin)}) + '" data-did="' + d.did + '" data-pin="' + (d.pinned ? '0' : '1') + '" onclick="togglePin(this)">📌</button>' +
           '<button class="icon-btn danger" title="${D.deploy.titleDelete}" data-did="' + d.did + '" data-name="' + esc(d.title || d.did) + '" onclick="delDeploy(this)">✕</button>' +
         '</div>' +
       '</div>'
@@ -431,13 +431,28 @@ async function loadDeployments() {
       '<div class="ghead">' +
         '<span class="gname">' + esc(g.label || g.space_id) + '</span>' +
         '<span class="gspace">' + esc(g.space_id) + '.' + baseDomain + '</span>' +
-        '<span class="gcount">' + '${D.deploy.deployCount}'.replace('{n}', g.deployments.length) + '</span>' +
+        '<span class="gcount">' + ${JSON.stringify(D.deploy.deployCount)}.replace('{n}', g.deployments.length) + '</span>' +
       '</div>' + rows +
     '</div>'
   }).join('')
 }
 
-function copyUrl(btn){ navigator.clipboard.writeText(btn.dataset.url).then(()=>toast(_t.linkCopied)) }
+function copyText(t, ok, fail) {
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(t).then(ok, () => copyFallback(t, ok, fail))
+  } else copyFallback(t, ok, fail)
+}
+function copyFallback(t, ok, fail) {
+  const ta = document.createElement('textarea')
+  ta.value = t
+  ta.style.cssText = 'position:fixed;left:-999px;top:0;opacity:0'
+  document.body.appendChild(ta); ta.focus(); ta.select()
+  let copied = false
+  try { copied = document.execCommand('copy') } catch {}
+  ta.remove()
+  copied ? ok() : fail()
+}
+function copyUrl(btn){ copyText(btn.dataset.url, () => toast(_t.linkCopied), () => toast(_t.copyFail)) }
 async function togglePin(btn){
   const did = btn.dataset.did, pin = btn.dataset.pin === '1'
   btn.disabled = true
@@ -467,7 +482,7 @@ function closeModal(id) { $(id).classList.remove('show') }
 
 async function createKey() {
   const btn = $('c-btn'); const err = $('c-err')
-  err.style.display = 'none'; btn.disabled = true; btn.textContent = '${D.modal.btnCreating}'
+  err.style.display = 'none'; btn.disabled = true; btn.textContent = ${JSON.stringify(D.modal.btnCreating)}
   const body = { label: $('c-label').value.trim(), space_id: $('c-space').value.trim() }
   try {
     const r = await api('/api/keys', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) })
@@ -480,10 +495,10 @@ async function createKey() {
       $('ov-reveal').classList.add('show')
     }
   } catch { err.textContent = _t.networkError; err.style.display = '' }
-  btn.disabled = false; btn.textContent = '${D.modal.btnCreate}'
+  btn.disabled = false; btn.textContent = ${JSON.stringify(D.modal.btnCreate)}
 }
 function closeReveal() { closeModal('ov-reveal'); loadKeys() }
-function copyTok() { navigator.clipboard.writeText($('r-token').textContent).then(() => toast(_t.copied)) }
+function copyTok() { copyText($('r-token').textContent, () => toast(_t.copied), () => toast(_t.copyFail)) }
 
 let spaceEditId = null
 function openSpaceEdit(btn) {
@@ -501,14 +516,14 @@ $('s-input').addEventListener('input', e => {
 async function saveSpaceId() {
   const err = $('s-err'); err.style.display = 'none'
   const sid = $('s-input').value.trim()
-  const btn = $('s-btn'); btn.disabled = true; btn.textContent = '${D.modal.btnSaving}'
+  const btn = $('s-btn'); btn.disabled = true; btn.textContent = ${JSON.stringify(D.modal.btnSaving)}
   try {
     const r = await api('/api/keys/' + spaceEditId + '/space-id', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ space_id: sid }) })
     const d = await r.json()
     if (r.ok) { closeModal('ov-space'); toast(_t.spaceUpdated); loadKeys(); loadDeployments() }
     else { err.textContent = d.error || _t.saveFail; err.style.display = '' }
   } catch { err.textContent = _t.networkError; err.style.display = '' }
-  btn.disabled = false; btn.textContent = '${D.modal.btnSave}'
+  btn.disabled = false; btn.textContent = ${JSON.stringify(D.modal.btnSave)}
 }
 
 async function revoke(btn) {
@@ -539,7 +554,7 @@ async function changePassword() {
     if (r.ok) { toast(_t.pwUpdated); $('pw-cur').value = ''; $('pw-new').value = ''; $('pw-cf').value = '' }
     else { err.textContent = d.error || _t.updateFail; err.style.display = '' }
   } catch { err.textContent = _t.networkError; err.style.display = '' }
-  btn.disabled = false; btn.textContent = '${D.account.btnUpdatePw}'
+  btn.disabled = false; btn.textContent = ${JSON.stringify(D.account.btnUpdatePw)}
 }
 async function logout() { await api('/api/logout', { method:'POST' }); location.href = '${lang === 'en' ? '/en' : '/'}' }
 

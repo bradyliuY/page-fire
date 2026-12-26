@@ -131,6 +131,7 @@ export const en: Translations = {
     successSub: 'This is your first API Key — shown only once',
     btnCopy: 'Copy',
     btnCopied: 'Copied',
+    copyFail: 'Copy failed',
     spaceLabel: 'Subdomain space: ',
     btnDashboard: 'Go to dashboard →',
   },
@@ -389,6 +390,7 @@ export const en: Translations = {
     _t: {
       copied: 'Copied to clipboard',
       linkCopied: 'Link copied',
+      copyFail: 'Copy failed',
       pinSet: 'Pinned permanently',
       pinUnset: 'Unpinned',
       deleted: 'Deleted',
