@@ -169,7 +169,7 @@ h1{font-size:23px;font-weight:680;letter-spacing:-.5px}
 .rline{display:flex;align-items:center;gap:8px;min-width:0}
 .rline code{color:var(--txt);font-family:'SF Mono',ui-monospace,monospace;font-size:12px;word-break:break-all;flex:1;min-width:0}
 .rline.full code{color:var(--dim);font-size:11px}
-.rk{color:var(--muted);font-size:11.5px;width:130px;flex-shrink:0}
+.rk{color:var(--muted);font-size:11.5px;flex-shrink:0;max-width:240px;line-height:1.5}
 .copy.sm{padding:3px 8px;font-size:11px}
 .rrow:last-child{border-bottom:none}
 .rtype{font-weight:600;color:var(--fire2);width:52px;flex-shrink:0;font-family:'SF Mono',ui-monospace,monospace}
