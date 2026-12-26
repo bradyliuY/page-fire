@@ -183,9 +183,11 @@ export class CertWorker {
     // 2. Publish the nginx config referencing it: staged → checked → atomic
     //    swap → reload, with automatic rollback to the previous config.
     const upstream = upstreamAddress(this.config)
+    // Conf text carries nginx's own view of the shared dirs (defaults to the
+    // host paths when nginx reads them from the same filesystem).
     const conf = renderDomainConf(binding.hostname, {
-      certDir: this.config.certDir,
-      acmeWebroot: this.config.acmeWebroot,
+      certDir: this.config.nginxCertDir ?? this.config.certDir,
+      acmeWebroot: this.config.nginxAcmeWebroot ?? this.config.acmeWebroot,
       upstreamHost: upstream.host,
       upstreamPort: upstream.port,
     })
@@ -215,6 +217,8 @@ export class CertWorker {
     await this.deps.publisher.remove(binding.hostname)
     const dir = join(this.config.certDir, binding.hostname)
     try { rmSync(dir, { recursive: true, force: true }) } catch { /* best effort */ }
+    // acme.sh's per-domain cert-home state (<hostname>_ecc) holds key material too.
+    try { rmSync(`${dir}_ecc`, { recursive: true, force: true }) } catch { /* best effort */ }
     // Deleting the binding cascades its task rows (ON DELETE CASCADE) — the
     // queue entry ends here; nothing left to mark done.
     deleteCustomDomainRow(this.db, binding.id)

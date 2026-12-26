@@ -283,6 +283,7 @@ PageFire 支持用户把自己的域名(如 `www.customer.example`)绑定到自�
 
 3. **80 端口可达**:HTTP-01 验证要求公网 80 端口能到达该 nginx。每份生成的配置自带 `/.well-known/acme-challenge/` 的 webroot location 与 80→443 跳转。
 4. **检查与 reload 命令**:PageFire 发布配置前会用你给定的命令模板做 `nginx -t` 类检查,reload 成功后才算部署(命令经参数数组执行,不经过 shell;`{conf}` 占位符会被替换为配置目录)。
+5. **容器化 nginx 的路径双视图**:若 nginx 跑在容器里、共享目录在容器内挂载为不同路径,PageFire 写文件用的宿主机路径(`PAGEFIRE_CERT_DIR`/`PAGEFIRE_ACME_WEBROOT`)与 conf 文本里嵌入的容器内路径(`PAGEFIRE_NGINX_CERT_DIR`/`PAGEFIRE_NGINX_ACME_WEBROOT`)是**两个值**,都要配。同机直装(非容器)时后两者留空即可。
 
 ### 环境变量
 
@@ -298,6 +299,8 @@ PageFire 支持用户把自己的域名(如 `www.customer.example`)绑定到自�
 | `PAGEFIRE_NGINX_CONF_DIR` | 每域名 nginx 配置发布目录 | `/var/pagefire/nginx-domains` |
 | `PAGEFIRE_NGINX_CHECK_CMD` | 配置检查命令模板 | `nginx -t` |
 | `PAGEFIRE_NGINX_RELOAD_CMD` | reload 命令模板 | `nginx -s reload` |
+| `PAGEFIRE_NGINX_CERT_DIR` | 共享证书目录在 **nginx 眼里**的路径(conf 文本嵌入值);留空 = 同 `PAGEFIRE_CERT_DIR` | `/certs` |
+| `PAGEFIRE_NGINX_ACME_WEBROOT` | webroot 在 **nginx 眼里**的路径;留空 = 同 `PAGEFIRE_ACME_WEBROOT` | `/webroot` |
 | `PAGEFIRE_CERT_RENEW_DAYS` | 到期前多少天续期 | `30` |
 
 > acme.sh 需已安装(`curl https://get.acme.sh | sh`)且在 PATH 里;它会以 HTTP-01 方式签发,**不读取任何 DNS API 凭据**。

@@ -224,6 +224,48 @@ describe('CertWorker stale tasks and unbind race', () => {
     expect(existsSync(join(config.nginxConfDir, HOST + '.conf'))).toBe(false)
     expect(existsSync(join(config.certDir, HOST))).toBe(false)
   })
+
+  test('conf text embeds the nginx-side path view when configured', async () => {
+    const binding = activeBinding()
+    createCertTask(db, { domain_id: binding.id, hostname: HOST, kind: 'issue', bind_version: 1 })
+    // Containerized-nginx deployment: nginx sees the shared dir under a mount
+    // path that differs from the host path this process writes to.
+    const workerConfig = {
+      ...config,
+      nginxCertDir: '/etc/nginx-view/pagefire/certs',
+      nginxAcmeWebroot: '/etc/nginx-view/pagefire/webroot',
+    }
+    const executor = new DryRunCertExecutor({ certDir: config.certDir, acmeWebroot: config.acmeWebroot })
+    const worker = new CertWorker(db, workerConfig, {
+      executor, publisher: new NginxPublisher({ confDir: config.nginxConfDir }), pollMs: 3600_000,
+    })
+    await worker.drain()
+
+    // win32 path.join converts the POSIX-view prefix to backslashes; Linux
+    // (production) keeps them — normalize before asserting either way.
+    const confText = readFileSync(join(config.nginxConfDir, HOST + '.conf'), 'utf8').replace(/\\/g, '/')
+    expect(confText).toContain('/etc/nginx-view/pagefire/certs')
+    expect(confText).toContain('/etc/nginx-view/pagefire/webroot')
+    expect(confText).not.toContain(config.certDir.replace(/\\/g, '/'))
+    // The published layout itself is still written to the host certDir.
+    expect(existsSync(join(config.certDir, HOST, 'fullchain.pem'))).toBe(true)
+    expect(getCustomDomainById(db, binding.id)!.cert_status).toBe('deployed')
+  })
+
+  test('cleanup removes the acme.sh per-domain state dir (<host>_ecc) as well', async () => {
+    const binding = activeBinding()
+    // Simulate acme.sh's cert-home layout sitting beside the published dir.
+    mkdirSync(join(config.certDir, HOST + '_ecc'), { recursive: true })
+    const version = 2
+    updateCustomDomain(db, binding.id, { bind_version: version, status: 'unbinding', verification_token_hash: null })
+    createCertTask(db, { domain_id: binding.id, hostname: HOST, kind: 'cleanup', bind_version: version })
+    const worker = makeWorker()
+    await worker.drain()
+
+    expect(getCustomDomainById(db, binding.id)).toBeUndefined()
+    expect(existsSync(join(config.certDir, HOST))).toBe(false)
+    expect(existsSync(join(config.certDir, HOST + '_ecc'))).toBe(false)
+  })
 })
 
 describe('CertWorker restart recovery', () => {

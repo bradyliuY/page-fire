@@ -35,6 +35,11 @@ export interface Config {
   nginxConfDir: string            // where per-domain nginx server blocks are published
   nginxCheckCmd?: string          // operator template, e.g. "docker exec <nginx-container> nginx -t"; {conf} = confDir
   nginxReloadCmd?: string         // operator template, e.g. "docker exec <nginx-container> nginx -s reload"
+  // Paths as embedded in the generated nginx conf — nginx's own view of the
+  // shared dirs. Equal to certDir/acmeWebroot unless nginx reads them through
+  // a different mount path (e.g. containerized nginx).
+  nginxCertDir?: string
+  nginxAcmeWebroot?: string
   certRenewDays: number           // renew when a cert expires within this many days
   mcpConfigDownload: boolean      // dashboard "download mcp.json" (set PAGEFIRE_MCP_CONFIG_DOWNLOAD=false to disable)
 }
@@ -105,6 +110,8 @@ export const config: Config = {
   nginxConfDir: envStr('PAGEFIRE_NGINX_CONF_DIR') || './dev-data/nginx-conf',
   nginxCheckCmd: envStr('PAGEFIRE_NGINX_CHECK_CMD') || undefined,
   nginxReloadCmd: envStr('PAGEFIRE_NGINX_RELOAD_CMD') || undefined,
+  nginxCertDir: envStr('PAGEFIRE_NGINX_CERT_DIR') || undefined,
+  nginxAcmeWebroot: envStr('PAGEFIRE_NGINX_ACME_WEBROOT') || undefined,
   certRenewDays: parseInt(envStr('PAGEFIRE_CERT_RENEW_DAYS') || '30'),
   // On by default: the session holder can already exercise a token via the
   // playground, so the download adds convenience, not privilege.

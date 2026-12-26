@@ -46,6 +46,28 @@ describe('structuralCheck', () => {
     expect(structuralCheck(HOST, p, certDir)).toMatch(/not found/)
   })
 
+  test('accepts a config rendered with an nginx-side path view (container mount)', () => {
+    // The conf text embeds nginx's own view of the cert dir (e.g. a container
+    // mount path that differs from the host path this process writes to);
+    // the existence guarantee is on the host certDir keyed by hostname.
+    const p = join(confDir, 'c.conf')
+    mkdirSync(confDir, { recursive: true })
+    writeFileSync(p, renderDomainConf(HOST, {
+      certDir: '/etc/nginx-view/pagefire/certs', acmeWebroot: '/etc/nginx-view/pagefire/webroot',
+      upstreamHost: '127.0.0.1', upstreamPort: 4000,
+    }))
+    expect(structuralCheck(HOST, p, certDir)).toBeNull()
+  })
+
+  test('rejects a cert path under a different hostname', () => {
+    const p = join(confDir, 'c.conf')
+    mkdirSync(confDir, { recursive: true })
+    writeFileSync(p, 'server { server_name ' + HOST + '; ssl_certificate ' +
+      join(certDir, 'other.example', 'fullchain.pem') + '; ssl_certificate_key ' +
+      join(certDir, 'other.example', 'privkey.pem') + '; }')
+    expect(structuralCheck(HOST, p, certDir)).toMatch(/outside domain cert dir/)
+  })
+
   test('rejects unbalanced braces and wrong server_name', () => {
     mkdirSync(confDir, { recursive: true })
     const p = join(confDir, 'c.conf')

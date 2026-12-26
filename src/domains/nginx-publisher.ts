@@ -80,13 +80,18 @@ export function structuralCheck(hostname: string, confPath: string, certDir: str
   }
   if (depth !== 0) return 'unbalanced braces'
   if (!text.includes(`server_name ${hostname};`)) return `missing server_name ${hostname}`
+  // The conf may embed an nginx-side view of the cert dir (e.g. a container
+  // mount path that differs from the host path this process writes to), so
+  // the guarantee is hostname-scoped layout in the text + host-side existence
+  // of the installed cert — not a literal path match against certDir.
   const certLine = text.match(/ssl_certificate\s+(.+);/)
   if (!certLine) return 'missing ssl_certificate'
-  const certPath = certLine[1].trim()
-  if (!existsSync(certPath)) return `ssl_certificate not found: ${certPath}`
-  // The key must live next to the cert in the domain's own directory.
-  const expectedDir = join(certDir, hostname)
-  if (!certPath.startsWith(expectedDir)) return `ssl_certificate outside domain cert dir`
+  const certPath = certLine[1].trim().replace(/\\/g, '/')
+  if (!certPath.endsWith(`/${hostname}/fullchain.pem`)) return `ssl_certificate outside domain cert dir`
+  const keyLine = text.match(/ssl_certificate_key\s+(.+);/)
+  if (!keyLine || !keyLine[1].trim().replace(/\\/g, '/').endsWith(`/${hostname}/privkey.pem`)) return 'ssl_certificate_key outside domain cert dir'
+  const hostCert = join(certDir, hostname, 'fullchain.pem')
+  if (!existsSync(hostCert)) return `ssl_certificate not found: ${hostCert}`
   return null
 }
 

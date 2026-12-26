@@ -14,7 +14,7 @@
 // Private keys live only under certDir/<hostname>/ and never enter the DB,
 // API responses or logs.
 
-import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'fs'
+import { mkdirSync, writeFileSync, existsSync, readFileSync, copyFileSync, chmodSync } from 'fs'
 import { join } from 'path'
 import { spawn } from 'child_process'
 import { randomBytes } from 'crypto'
@@ -35,6 +35,28 @@ export interface CertExecutor {
 }
 
 export const CERT_VALIDITY_MS = 90 * 24 * 3600 * 1000
+
+/**
+ * Install acme.sh's issued outputs into the published layout that the nginx
+ * template and the publisher's structural check expect:
+ * certDir/<hostname>/{fullchain.pem, privkey.pem}.
+ *
+ * acme.sh with --cert-home writes <dir>/<hostname>_ecc/{fullchain.cer,
+ * <hostname>.key, ca.cer, …}. fullchain.cer is leaf+intermediates — exactly
+ * what nginx's ssl_certificate wants. Copying (never moving) keeps acme.sh's
+ * own state intact for its next renewal run; the key lands 0600.
+ */
+export function installIssuedCert(certDir: string, hostname: string, srcDir: string): void {
+  const fullchainSrc = join(srcDir, 'fullchain.cer')
+  const keySrc = join(srcDir, `${hostname}.key`)
+  if (!existsSync(fullchainSrc)) throw new Error(`acme.sh did not produce ${fullchainSrc}`)
+  if (!existsSync(keySrc)) throw new Error(`acme.sh did not produce ${keySrc}`)
+  const destDir = join(certDir, hostname)
+  mkdirSync(destDir, { recursive: true })
+  copyFileSync(fullchainSrc, join(destDir, 'fullchain.pem'))
+  copyFileSync(keySrc, join(destDir, 'privkey.pem'))
+  chmodSync(join(destDir, 'privkey.pem'), 0o600)
+}
 
 // ── Dry-run executor ────────────────────────────────────────────────────────
 
@@ -132,12 +154,13 @@ export class AcmeCertExecutor implements CertExecutor {
       throw new Error(`acme.sh issue failed (${result.code}); see acme.sh logs`)
     }
 
-    // acme.sh with --cert-home writes <cert-home>/<hostname>_ecc/.
+    // acme.sh with --cert-home writes <cert-home>/<hostname>_ecc/. Bridge it
+    // into the published layout (certDir/<hostname>/fullchain.pem + privkey.pem)
+    // the nginx template and structural check are built around.
     const dir = join(this.opts.certDir, `${hostname}_ecc`)
-    const fullchain = join(dir, 'fullchain.cer')
-    if (!existsSync(fullchain)) throw new Error(`acme.sh did not produce ${fullchain}`)
-    const expiresAt = readCertNotAfter(fullchain)
-    return { certificateRef: fullchain, expiresAt }
+    installIssuedCert(this.opts.certDir, hostname, dir)
+    const expiresAt = readCertNotAfter(join(this.opts.certDir, hostname, 'fullchain.pem'))
+    return { certificateRef: join(this.opts.certDir, hostname, 'fullchain.pem'), expiresAt }
   }
 }
 
