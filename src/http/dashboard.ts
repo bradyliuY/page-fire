@@ -140,6 +140,10 @@ h1{font-size:23px;font-weight:680;letter-spacing:-.5px}
 .dset-row code{color:var(--muted);font-family:'SF Mono',ui-monospace,monospace;font-size:11.5px;word-break:break-all}
 .dset-row .arr{color:var(--dim)}
 .dset-row .icon-btn{margin-left:auto;flex-shrink:0}
+.dset-row .rl{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.dset-row .rlh{font-size:10.5px;color:var(--dim);display:flex;align-items:center;gap:6px}
+.dset-row .rlh .icon-btn{margin-left:auto;font-size:10px;padding:2px 5px}
+.dset-note{font-size:10.5px;color:var(--dim);word-break:break-all;line-height:1.5}
 .phint{font-size:11.5px;color:var(--dim);margin-top:4px;line-height:1.6}
 .steps-live{margin-top:8px;display:flex;flex-direction:column;gap:4px}
 .stline{display:flex;align-items:baseline;gap:8px;font-size:12px;line-height:1.6}
@@ -159,6 +163,13 @@ h1{font-size:23px;font-weight:680;letter-spacing:-.5px}
 .dlink .lk{font-size:10px;opacity:.55;margin-left:2px}
 .records{border:1px solid var(--bdr);border-radius:10px;overflow:hidden;margin:14px 0}
 .rrow{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--bdr);font-size:12.5px}
+.rrow.col{align-items:flex-start}
+.rbody{flex:1;min-width:0;display:flex;flex-direction:column;gap:7px}
+.rline{display:flex;align-items:center;gap:8px;min-width:0}
+.rline code{color:var(--txt);font-family:'SF Mono',ui-monospace,monospace;font-size:12px;word-break:break-all;flex:1;min-width:0}
+.rline.full code{color:var(--dim);font-size:11px}
+.rk{color:var(--muted);font-size:11.5px;width:130px;flex-shrink:0}
+.copy.sm{padding:3px 8px;font-size:11px}
 .rrow:last-child{border-bottom:none}
 .rtype{font-weight:600;color:var(--fire2);width:52px;flex-shrink:0;font-family:'SF Mono',ui-monospace,monospace}
 .rname{width:190px;flex-shrink:0;color:var(--muted);font-family:'SF Mono',ui-monospace,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -389,8 +400,22 @@ input:focus{border-color:rgba(249,115,22,.5);box-shadow:0 0 0 3px var(--fire-dim
       <h2>${D.modal.domainRecordsTitle}</h2>
       <div class="mdesc" id="d-records-sub"></div>
       <div class="records">
-        <div class="rrow"><span class="rtype">CNAME</span><span class="rname" id="d-cname-name"></span><span class="rval" id="d-cname-value"></span><button class="copy" id="d-copy-cname" onclick="copyDomainRecord('d-cname-value')">${D.modal.btnCopy}</button></div>
-        <div class="rrow"><span class="rtype">TXT</span><span class="rname" id="d-txt-name"></span><span class="rval" id="d-txt-value"></span><button class="copy" id="d-copy-txt" onclick="copyDomainRecord('d-txt-value')">${D.modal.btnCopy}</button></div>
+        <div class="rrow col">
+          <span class="rtype">CNAME</span>
+          <div class="rbody">
+            <div class="rline"><span class="rk">${D.modal.labelHostRecord}</span><code id="d-cname-host"></code><button class="copy sm" onclick="copyDomainRecord('d-cname-host')">${D.modal.btnCopy}</button></div>
+            <div class="rline"><span class="rk">${D.modal.labelRecordValue}</span><code id="d-cname-value"></code><button class="copy sm" id="d-copy-cname" onclick="copyDomainRecord('d-cname-value')">${D.modal.btnCopy}</button></div>
+            <div class="rline full"><span class="rk">${D.modal.labelFullRecord}</span><code id="d-cname-full"></code></div>
+          </div>
+        </div>
+        <div class="rrow col">
+          <span class="rtype">TXT</span>
+          <div class="rbody">
+            <div class="rline"><span class="rk">${D.modal.labelHostRecord}</span><code id="d-txt-host"></code><button class="copy sm" onclick="copyDomainRecord('d-txt-host')">${D.modal.btnCopy}</button></div>
+            <div class="rline"><span class="rk">${D.modal.labelRecordValue}</span><code id="d-txt-value"></code><button class="copy sm" id="d-copy-txt" onclick="copyDomainRecord('d-txt-value')">${D.modal.btnCopy}</button></div>
+            <div class="rline full"><span class="rk">${D.modal.labelFullRecord}</span><code id="d-txt-full"></code></div>
+          </div>
+        </div>
       </div>
       <div class="steps">
         <div class="step"><b>1</b>${D.modal.domainStep1}</div>
@@ -635,6 +660,10 @@ function renderDomains() {
     let pendingLine = ''
     if (b.status === 'pending' && b.dns_records) {
       const r = b.dns_records
+      // Zone-relative host: what Aliyun/Tencent consoles ask for in the
+      // "主机记录" box (FQDN minus the registrable suffix).
+      const rel = f => { const p = f.split('.'); return p.length > 2 ? p.slice(0, -2).join('.') : f }
+      const cHost = rel(r.cname_record), tHost = rel(r.txt_record)
       // Verification values live 48h — show the countdown before it bites.
       let expiryNote = ''
       if (b.verification_expires_at) {
@@ -662,8 +691,15 @@ function renderDomains() {
         expiryNote +
         '<div class="phint">' + esc(DOM.pendingHint) + '</div>' +
         '<div class="dset">' +
-          '<div class="dset-row"><span class="rt">CNAME</span><code>' + esc(r.cname_record) + '</code><span class="arr">→</span><code>' + esc(r.cname_value) + '</code><button class="icon-btn" data-copy="' + esc(r.cname_value) + '" onclick="copyDataAttr(this)" title="' + esc(DOM.titleCopyRecord) + '">⧉</button></div>' +
-          '<div class="dset-row"><span class="rt">TXT</span><code>' + esc(r.txt_record) + '</code><span class="arr">→</span><code class="mono-wrap">' + esc(r.txt_value) + '</code><button class="icon-btn" data-copy="' + esc(r.txt_value) + '" onclick="copyDataAttr(this)" title="' + esc(DOM.titleCopyRecord) + '">⧉</button></div>' +
+          '<div class="dset-row"><span class="rt">CNAME</span>' +
+            '<span class="rl"><span class="rlh">' + esc(DOM.labelHostRecord) + '<button class="icon-btn" data-copy="' + esc(cHost) + '" onclick="copyDataAttr(this)" title="' + esc(DOM.titleCopyRecord) + '">⧉</button></span><code>' + esc(cHost) + '</code></span>' +
+            '<span class="rl"><span class="rlh">' + esc(DOM.labelRecordValue) + '<button class="icon-btn" data-copy="' + esc(r.cname_value) + '" onclick="copyDataAttr(this)" title="' + esc(DOM.titleCopyRecord) + '">⧉</button></span><code>' + esc(r.cname_value) + '</code></span>' +
+          '</div>' +
+          '<div class="dset-row"><span class="rt">TXT</span>' +
+            '<span class="rl"><span class="rlh">' + esc(DOM.labelHostRecord) + '<button class="icon-btn" data-copy="' + esc(tHost) + '" onclick="copyDataAttr(this)" title="' + esc(DOM.titleCopyRecord) + '">⧉</button></span><code>' + esc(tHost) + '</code></span>' +
+            '<span class="rl"><span class="rlh">' + esc(DOM.labelRecordValue) + '<button class="icon-btn" data-copy="' + esc(r.txt_value) + '" onclick="copyDataAttr(this)" title="' + esc(DOM.titleCopyRecord) + '">⧉</button></span><code class="mono-wrap">' + esc(r.txt_value) + '</code></span>' +
+          '</div>' +
+          '<div class="dset-note">' + esc(DOM.labelFullRecord) + ' — CNAME: ' + esc(r.cname_record) + ' / TXT: ' + esc(r.txt_record) + '</div>' +
         '</div>' +
         '<div class="steps-live">' +
           '<div class="stline">' + mark(st1) + '<span>' + (st1 === 'ok' ? esc(DOM.stepCnameOk) : esc(DOM.stepCnameWait) + stepErr(st1, b.dns_error_code)) + '</span></div>' +
@@ -776,10 +812,18 @@ function siteKey(e) {
 }
 
 function showDomainRecords(d) {
+  const cnameFull = d.cname_record || d.hostname
+  const txtFull = d.txt_record || ('_pagefire-verification.' + d.hostname)
+  // Zone-relative host: what Aliyun/Tencent consoles ask for in the "主机记录"
+  // box (the FQDN minus the registrable suffix). Edge cases (multi-label
+  // public suffixes) are covered by also showing the full record name.
+  const rel = f => { const p = f.split('.'); return p.length > 2 ? p.slice(0, -2).join('.') : f }
   $('d-records-sub').textContent = d.hostname
-  $('d-cname-name').textContent = d.cname_record || d.hostname
+  $('d-cname-host').textContent = rel(cnameFull)
+  $('d-cname-full').textContent = cnameFull
   $('d-cname-value').textContent = d.cname_target || state.domainMeta.cname_target
-  $('d-txt-name').textContent = d.txt_record
+  $('d-txt-host').textContent = rel(txtFull)
+  $('d-txt-full').textContent = txtFull
   $('d-txt-value').textContent = d.txt_value
   $('domain-step-form').style.display = 'none'
   $('domain-step-records').style.display = ''
