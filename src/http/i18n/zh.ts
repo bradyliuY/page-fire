@@ -473,7 +473,7 @@ export const zh = {
       phSiteSearch: '搜索站点：按标题或 ID 模糊匹配',
       labelDomainHost: '域名',
       phDomainHost: '例如：www.example.com',
-      domainHint: '须为子域名（根域名暂不支持）；不能是平台域名、IP 或通配符。',
+      domainHint: '须为子域名；根域名需 DNS 服务商支持 CNAME flattening（如 Cloudflare），暂不支持；不能是平台域名、IP 或通配符。',
       btnDomainNext: '下一步：添加 DNS 记录',
       btnDomainAdding: '提交中…',
       domainRecordsTitle: '添加以下两条 DNS 记录',

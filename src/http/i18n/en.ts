@@ -474,7 +474,7 @@ export const en: Translations = {
       phSiteSearch: 'Search sites by title or ID',
       labelDomainHost: 'Domain',
       phDomainHost: 'e.g. www.example.com',
-      domainHint: 'Must be a subdomain (apex domains not supported yet); platform domains, IPs and wildcards are rejected.',
+      domainHint: 'Must be a subdomain; apex domains need a DNS provider with CNAME flattening (e.g. Cloudflare) and are not supported yet; platform domains, IPs and wildcards are rejected.',
       btnDomainNext: 'Next: add DNS records',
       btnDomainAdding: 'Submitting…',
       domainRecordsTitle: 'Step 2 · Add these two records at your DNS provider',

@@ -307,6 +307,8 @@ PageFire 支持用户把自己的域名(如 `www.customer.example`)绑定到自�
 
 ### 启用步骤与验证
 
+> **启用前的前置条件**:绑定配额按**所有状态**的绑定行计数(`src/domains/service.ts` 的 `countCustomDomainsByUser`),而过期清理只覆盖证书 —— 没有任何任务回收「验证一直不通过」的 `pending` 绑定;用户绑了域名却不配 DNS,名额就永久少一个。启用前先给 pending 绑定加过期回收(例如定时清理超过 N 天未通过验证的行),或确认可接受这个损耗。
+
 ```bash
 # 1. 配置 .env(上面的表),先把 CA 指到 staging 验证全链路
 # 2. 重启服务(pm2 restart pagefire),证书任务 worker 随之启动
