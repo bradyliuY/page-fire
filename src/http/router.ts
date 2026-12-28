@@ -17,6 +17,7 @@ import { SECURITY_HEADERS } from './headers.js'
 import { resolveBaseDomain } from './base-domain.js'
 import { LOGO_PNG, FAVICON_PNG, FAVICON_32_PNG, APPLE_TOUCH_ICON_PNG, FAVICON_ICO } from './assets.js'
 import { config } from '../config.js'
+import { resolveSiteIcon } from './favicon.js'
 import { renderLoginPage, sanitizeNextPath } from './login.js'
 import { sessionKey, parseSessionCookie, verifySessionToken, buildSetCookie, buildClearCookie } from './session.js'
 
@@ -426,12 +427,34 @@ export async function handleRequest(
   // works on one final path.
   const resolved = resolveServePath(deployDir, requestedPath, !!deployment.spa)
 
-  // Default PageFire favicon for deployed pages that don't ship their own
-  // Must run before the SPA fallback so that SPA mode doesn't swallow it
+  // Explicit files win. Missing favicon aliases use the site's declared or
+  // conventional icon before falling back to the PageFire brand.
   const defaultIcon = DEFAULT_PAGE_FAVICONS[requestedPath]
   if (defaultIcon && !resolved.found) {
+    const siteIcon = resolveSiteIcon(deployDir, `${scheme}://${host}`)
+    // Revalidate aliases: an update can change the homepage declaration even
+    // when the selected icon file's own ETag has not changed.
+    res.setHeader('Cache-Control', 'no-store')
+    if (siteIcon?.kind === 'file') {
+      serveFile(res, siteIcon.path, { cspOverride: deployment.content_security_policy, cacheControl: 'no-store' })
+      return
+    }
+    if (siteIcon?.kind === 'redirect') {
+      res.statusCode = 302
+      res.setHeader('Location', siteIcon.url)
+      res.end()
+      return
+    }
+    if (siteIcon?.kind === 'inline') {
+      for (const [key, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(key, value)
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox")
+      res.setHeader('Content-Type', siteIcon.type)
+      res.setHeader('Content-Length', siteIcon.body.length)
+      res.statusCode = 200
+      res.end(siteIcon.body)
+      return
+    }
     res.setHeader('Content-Type', defaultIcon.type)
-    res.setHeader('Cache-Control', 'public, max-age=86400')
     res.setHeader('Content-Length', defaultIcon.buf.length)
     res.statusCode = 200
     res.end(defaultIcon.buf)

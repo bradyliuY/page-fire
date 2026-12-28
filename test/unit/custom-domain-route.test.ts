@@ -8,6 +8,7 @@ import { createToken, createUser, createDeployment, createCustomDomain, updateCu
 import { handleRequest } from '../../src/http/router.js'
 import { hashToken } from '../../src/auth.js'
 import { sessionKey, signSessionToken } from '../../src/http/session.js'
+import { FAVICON_ICO } from '../../src/http/assets.js'
 
 const PLATFORM = 'pagefire.platform.example'
 const CUSTOM = 'site.customer.example'
@@ -193,6 +194,103 @@ describe('custom-domain routing', () => {
   test('legacy double-dash subdomain format still resolves', async () => {
     const res = await serve('GET', '/', 'mysite--sp1a2b3c.' + PLATFORM)
     expect(res.statusCode).toBe(200)
+  })
+})
+
+describe('deployment favicon routing', () => {
+  const hostnames = [CUSTOM, 'mysite-sp1a2b3c.' + PLATFORM]
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="8"/></svg>'
+  function put(path: string, content: string | Buffer) {
+    writeFileSync(join(sitesDir, tokenId, 'mysite', path), content)
+  }
+  function home(href: string) {
+    put('index.html', `<html><head><link rel="icon" href="${href}"></head></html>`)
+  }
+
+  test('exact deployed favicon takes precedence over the homepage declaration', async () => {
+    home('data:image/svg+xml,' + encodeURIComponent(svg))
+    put('favicon.ico', 'explicit-site-ico')
+    for (const host of hostnames) {
+      const res = await serve('GET', '/favicon.ico?v=2', host)
+      expect(res.statusCode).toBe(200)
+      expect(res.body).toBe('explicit-site-ico')
+      expect(res.headers['Content-Type']).toBe('image/x-icon')
+    }
+  })
+
+  test('inline homepage SVG is served for all missing aliases on both host types', async () => {
+    home('data:image/svg+xml,' + encodeURIComponent(svg))
+    for (const host of hostnames) {
+      for (const path of ['/favicon.ico', '/favicon.png', '/favicon-32.png', '/favicon-64.png', '/apple-touch-icon.png']) {
+        const res = await serve('GET', path, host)
+        expect(res.statusCode).toBe(200)
+        expect(res.headers['Content-Type']).toBe('image/svg+xml')
+        expect(res.body).toContain('<circle')
+        expect(res.headers['Cache-Control']).toBe('no-store')
+        expect(res.headers['Content-Security-Policy']).toContain('sandbox')
+      }
+    }
+  })
+
+  test('local declared SVG uses the normal sanitizing file server', async () => {
+    home('/brand.svg?v=3')
+    put('brand.svg', svg.replace('</svg>', '<script>alert(1)</script></svg>'))
+    const res = await serve('GET', '/favicon.ico', CUSTOM)
+    expect(res.statusCode).toBe(200)
+    expect(res.headers['Content-Type']).toBe('image/svg+xml')
+    expect(res.body).toContain('<circle')
+    expect(res.body).not.toContain('<script')
+    expect(res.headers['Cache-Control']).toBe('no-store')
+  })
+
+  test('a conventional site icon is used even without an HTML declaration', async () => {
+    put('favicon.png', 'site-png')
+    const res = await serve('GET', '/favicon.ico', CUSTOM)
+    expect(res.body).toBe('site-png')
+    expect(res.headers['Content-Type']).toBe('image/png')
+  })
+
+  test('external declarations redirect the browser without a server-side fetch', async () => {
+    home('https://cdn.example.com/site.svg?v=2')
+    const res = await serve('GET', '/favicon.ico', CUSTOM)
+    expect(res.statusCode).toBe(302)
+    expect(res.headers['Location']).toBe('https://cdn.example.com/site.svg?v=2')
+    expect(res.headers['Cache-Control']).toBe('no-store')
+  })
+
+  test('missing or unsupported declarations fall back to the PageFire icon without looping in SPA mode', async () => {
+    db.prepare('UPDATE deployments SET spa = 1 WHERE id = ?').run(deploymentId)
+    for (const href of ['/favicon.ico', '/missing.png', 'javascript:alert(1)', 'data:text/html,test']) {
+      home(href)
+      const res = await serve('GET', '/favicon.ico', CUSTOM)
+      expect(res.statusCode).toBe(200)
+      expect(res.headers['Content-Type']).toBe('image/x-icon')
+      expect(res.body).toBe(FAVICON_ICO.toString('utf8'))
+      expect(res.headers['Location']).toBeUndefined()
+    }
+  })
+
+  test('updated homepage declarations invalidate the parsed cache', async () => {
+    home('data:image/svg+xml,' + encodeURIComponent(svg))
+    expect((await serve('GET', '/favicon.ico', CUSTOM)).headers['Content-Type']).toBe('image/svg+xml')
+    home('https://cdn.example.com/new.png')
+    expect((await serve('GET', '/favicon.ico', CUSTOM)).headers['Location']).toBe('https://cdn.example.com/new.png')
+  })
+
+  test('platform apex continues to use its own favicon', async () => {
+    home('data:image/svg+xml,' + encodeURIComponent(svg))
+    const res = await serve('GET', '/favicon.ico', PLATFORM)
+    expect(res.body).toBe(FAVICON_ICO.toString('utf8'))
+  })
+
+  test('favicon resolution stays behind the password gate', async () => {
+    home('data:image/svg+xml,' + encodeURIComponent(svg))
+    db.prepare("UPDATE deployments SET access = 'password', pass_hash = ? WHERE id = ?")
+      .run(hashToken('sekret'), deploymentId)
+    expect((await serve('GET', '/favicon.ico', CUSTOM)).statusCode).toBe(401)
+    const res = await serve('GET', '/favicon.ico', CUSTOM, { 'x-passphrase': 'sekret' })
+    expect(res.statusCode).toBe(200)
+    expect(res.headers['Content-Type']).toBe('image/svg+xml')
   })
 })
 

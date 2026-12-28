@@ -192,6 +192,7 @@ export function serveSite404(res: ServerResponse, deployDir: string, cspOverride
 // so they always describe the bytes actually sent.
 
 export interface ServeOpts {
+  cacheControl?: string         // aliases can change independently of the target file
   req?: IncomingMessage          // enables If-None-Match/Range/Accept-Encoding handling
   cspOverride?: string | null
   forceDownload?: boolean        // Content-Disposition: attachment (legacy flag, currently unused)
@@ -262,9 +263,9 @@ export function serveFile(res: ServerResponse, filePath: string, opts: ServeOpts
 
   const ext = extname(filePath).toLowerCase()
   const etag = etagFor(stat)
-  const cc = (ext === '.html' || ext === '.htm')
+  const cc = opts.cacheControl ?? ((ext === '.html' || ext === '.htm')
     ? 'no-cache'
-    : 'public, max-age=300, stale-while-revalidate=86400'
+    : 'public, max-age=300, stale-while-revalidate=86400')
   const req = opts.req
   const headers = buildSecurityHeaders(opts.cspOverride)
   const compressible = isCompressible(ext)
